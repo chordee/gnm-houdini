@@ -1,0 +1,9 @@
+{
+    "env": [
+        {"GNM_DEPS": "$GNM_HOUDINI/deps"}
+    ],
+    "path": [
+        {"PYTHONPATH": ["$GNM_HOUDINI/houdini/python", "$GNM_REPO", "$GNM_DEPS"]}
+    ],
+    "hpath": "$GNM_HOUDINI/houdini"
+}
