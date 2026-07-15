@@ -1,51 +1,55 @@
 # GNM Houdini HDA
 
-在 Houdini 內用 GNM Head 參數化人頭模型生成 mesh 的 HDA。
+A Houdini digital asset (HDA) that generates human head meshes inside Houdini
+using the GNM Head parametric model.
 
-MVP：以 Seed 與 Strength 兩個參數生成隨機人頭 mesh。
+MVP: generate a random head mesh from two parameters, Seed and Strength.
 
-## 需求
+## Requirements
 
-- Houdini 21.0.729（內建 Python 3.11.7 / numpy 1.26.4）
-- 一份 GNM clone：https://github.com/google/GNM
+- Houdini 21.0.729 (bundled Python 3.11.7 / numpy 1.26.4)
+- A clone of GNM: https://github.com/google/GNM
 
-## 安裝
+## Installation
 
-1. Clone 本倉庫，並確認你有一份 GNM clone（例如 `D:/dev/GNM`）。
+1. Clone this repository and make sure you have a GNM clone (e.g. `D:/dev/GNM`).
 
-2. 用 Houdini 的 hython 把純 Python 相依裝到倉庫內 `deps/`：
+2. Use Houdini's hython to install the pure-Python dependencies into a local
+   `deps/` directory:
 
    ```
    "D:/Programs/Side Effects Software/Houdini 21.0.729/bin/hython.exe" -m pip install --target=./deps etils absl-py immutabledict typing_extensions
    ```
 
-   （numpy 由 Houdini 內建提供，無需安裝。核心生成路徑不需 TensorFlow。）
+   (numpy is provided by Houdini, so it is not installed. The core generation
+   path does not require TensorFlow.)
 
-3. 設定兩個環境變數（指向你的實際路徑）：
+3. Set two environment variables (pointing at your actual paths):
 
-   - `GNM_HOUDINI` = 本倉庫根目錄（例如 `D:/dev/gnm-houdini`）
-   - `GNM_REPO` = 你的 GNM clone（例如 `D:/dev/GNM`）
+   - `GNM_HOUDINI` = the root of this repository (e.g. `D:/dev/gnm-houdini`)
+   - `GNM_REPO` = your GNM clone (e.g. `D:/dev/GNM`)
 
-4. 讓 Houdini 載入本倉庫的 package：把 `houdini/packages/GNM.json` 讓 Houdini 找到。
-   最簡單的方式是設定 `HOUDINI_PACKAGE_DIR` 指向 `$GNM_HOUDINI/houdini/packages`，
-   或將該 JSON 複製到你的 `$HOME/houdini21.0/packages/`。
+4. Let Houdini load this repository's package by making
+   `houdini/packages/GNM.json` discoverable. The simplest way is to set
+   `HOUDINI_PACKAGE_DIR` to `$GNM_HOUDINI/houdini/packages`, or copy that JSON
+   into your `$HOME/houdini21.0/packages/`.
 
-## 使用
+## Usage
 
-啟動 Houdini 後，在 SOP context 建立 `GNM Head` 節點：
+Launch Houdini and create a `GNM Head` node in a SOP context:
 
-- `Seed`：換數字換一張臉。
-- `Strength`：臉偏離平均臉的程度；0 = 平均臉。
+- `Seed`: change the number to get a different face.
+- `Strength`: how far the face deviates from the average; 0 = the average face.
 
-## 開發
+## Development
 
-重建 HDA：
+Rebuild the HDA:
 
 ```
 "D:/Programs/Side Effects Software/Houdini 21.0.729/bin/hython.exe" scripts/build_hda.py houdini/otls/gnm.gnm_head.1.0.hda
 ```
 
-跑測試：
+Run the tests:
 
 ```
 "D:/Programs/Side Effects Software/Houdini 21.0.729/bin/hython.exe" -m unittest discover -s tests -v
