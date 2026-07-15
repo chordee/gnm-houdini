@@ -1,0 +1,10 @@
+# Local Python deps installed via hython pip (see README)
+/deps/
+
+# Houdini HDA backup files
+*.hda.bak
+backup/
+
+# Python cache
+__pycache__/
+*.pyc
