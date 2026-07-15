@@ -7,18 +7,22 @@ MVP: generate a random head mesh from two parameters, Seed and Strength.
 
 ## Requirements
 
-- Houdini 21.0.729 (bundled Python 3.11.7 / numpy 1.26.4)
+- Houdini (tested with 21.0.729; bundled Python 3.11, numpy 1.26)
 - A clone of GNM: https://github.com/google/GNM
+
+The commands below call `hython`, Houdini's bundled Python interpreter. It lives
+in Houdini's `bin/` directory — either add that directory to your `PATH` or
+replace `hython` with its full path.
 
 ## Installation
 
-1. Clone this repository and make sure you have a GNM clone (e.g. `D:/dev/GNM`).
+1. Clone this repository and make sure you have a GNM clone.
 
 2. Use Houdini's hython to install the pure-Python dependencies into a local
-   `deps/` directory:
+   `deps/` directory (run from the repository root):
 
    ```
-   "D:/Programs/Side Effects Software/Houdini 21.0.729/bin/hython.exe" -m pip install --target=./deps etils absl-py immutabledict typing_extensions
+   hython -m pip install --target=./deps etils absl-py immutabledict typing_extensions
    ```
 
    (numpy is provided by Houdini, so it is not installed. The core generation
@@ -26,13 +30,14 @@ MVP: generate a random head mesh from two parameters, Seed and Strength.
 
 3. Set two environment variables (pointing at your actual paths):
 
-   - `GNM_HOUDINI` = the root of this repository (e.g. `D:/dev/gnm-houdini`)
-   - `GNM_REPO` = your GNM clone (e.g. `D:/dev/GNM`)
+   - `GNM_HOUDINI` = the root of this repository
+   - `GNM_REPO` = your GNM clone
 
 4. Let Houdini load this repository's package by making
    `houdini/packages/GNM.json` discoverable. The simplest way is to set
    `HOUDINI_PACKAGE_DIR` to `$GNM_HOUDINI/houdini/packages`, or copy that JSON
-   into your `$HOME/houdini21.0/packages/`.
+   into the `packages/` folder of your Houdini user preferences directory
+   (e.g. `$HOME/houdiniX.Y/packages/`).
 
 ## Usage
 
@@ -43,14 +48,14 @@ Launch Houdini and create a `GNM Head` node in a SOP context:
 
 ## Development
 
-Rebuild the HDA:
+Rebuild the HDA (run from the repository root):
 
 ```
-"D:/Programs/Side Effects Software/Houdini 21.0.729/bin/hython.exe" scripts/build_hda.py houdini/otls/gnm.gnm_head.1.0.hda
+hython scripts/build_hda.py houdini/otls/gnm.gnm_head.1.0.hda
 ```
 
 Run the tests:
 
 ```
-"D:/Programs/Side Effects Software/Houdini 21.0.729/bin/hython.exe" -m unittest discover -s tests -v
+hython -m unittest discover -s tests -v
 ```
