@@ -1,9 +1,15 @@
 """Core logic for the GNM Head HDA. Callable headlessly via hython."""
 
-from __future__ import annotations
-
 import numpy as np
-from gnm.shape import gnm_numpy
+
+try:
+    from gnm.shape import gnm_numpy
+except ImportError as exc:
+    raise ImportError(
+        "Cannot import GNM. Check that the GNM_REPO and GNM_HOUDINI environment"
+        " variables point at your GNM clone and this repository, and that the"
+        " pure-Python deps are installed into deps/ (see README, Installation)."
+    ) from exc
 
 _MODEL = None
 
@@ -25,10 +31,17 @@ JOINT_PARMS = {
 def get_model():
     global _MODEL
     if _MODEL is None:
-        _MODEL = gnm_numpy.GNM.from_local(
-            version=gnm_numpy.GNMMajorVersion.V3,
-            variant=gnm_numpy.GNMVariant.HEAD,
-        )
+        try:
+            _MODEL = gnm_numpy.GNM.from_local(
+                version=gnm_numpy.GNMMajorVersion.V3,
+                variant=gnm_numpy.GNMVariant.HEAD,
+            )
+        except Exception as exc:
+            raise RuntimeError(
+                "Failed to load the GNM Head model data from the GNM clone at"
+                " GNM_REPO. Check the clone is complete and matches the"
+                " supported version (see README, Installation)."
+            ) from exc
     return _MODEL
 
 

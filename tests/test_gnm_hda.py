@@ -186,6 +186,35 @@ class GnmHdaTest(unittest.TestCase):
         turned = np.asarray(gnm_hda.generate(self.model, zero, rotations=rot))
         np.testing.assert_allclose(turned, base, atol=1e-4)
 
+    def test_import_error_message_points_to_readme(self):
+        import subprocess, sys, os, pathlib
+        repo = pathlib.Path(gnm_hda.__file__).resolve().parents[2]
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(repo / "houdini" / "python")  # no GNM, no deps
+        for var in ("HOUDINI_PACKAGE_DIR", "GNM_HOUDINI", "GNM_REPO"):
+            env.pop(var, None)  # keep the package from re-adding GNM paths
+        proc = subprocess.run(
+            [sys.executable, "-c", "import gnm_hda"],
+            capture_output=True, text=True, env=env)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("README", proc.stderr)
+        self.assertIn("GNM_REPO", proc.stderr)
+
+    def test_model_load_error_message_points_to_readme(self):
+        original = gnm_hda.gnm_numpy.GNM.from_local
+        gnm_hda._MODEL = None
+        def boom(*args, **kwargs):
+            raise FileNotFoundError("gnm_head.npz missing")
+        gnm_hda.gnm_numpy.GNM.from_local = staticmethod(boom)
+        try:
+            with self.assertRaises(RuntimeError) as ctx:
+                gnm_hda.get_model()
+            self.assertIn("README", str(ctx.exception))
+        finally:
+            gnm_hda.gnm_numpy.GNM.from_local = original
+            gnm_hda._MODEL = None
+            self.__class__.model = gnm_hda.get_model()
+
 
 if __name__ == "__main__":
     unittest.main()
