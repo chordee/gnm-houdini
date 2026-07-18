@@ -55,6 +55,34 @@ class GnmHdaTest(unittest.TestCase):
         template = np.asarray(self.model.template_vertex_positions)
         self.assertTrue(np.allclose(pos, template, atol=1e-5))
 
+    def test_group_slices_synthetic(self):
+        names = ["a_000", "a_001", "b_000", "ccc_000", "ccc_001", "ccc_002"]
+        self.assertEqual(
+            gnm_hda.group_slices(names),
+            {"a": slice(0, 2), "b": slice(2, 3), "ccc": slice(3, 6)},
+        )
+
+    def test_group_slices_identity_matches_model(self):
+        slices = gnm_hda.group_slices(self.model.identity_names)
+        self.assertEqual(
+            slices,
+            {"head": slice(0, 170), "eyes": slice(170, 173), "teeth": slice(173, 253)},
+        )
+
+    def test_group_slices_expression_covers_all_dims(self):
+        slices = gnm_hda.group_slices(self.model.expression_names)
+        sizes = {k: s.stop - s.start for k, s in slices.items()}
+        self.assertEqual(
+            sizes,
+            {"left_eye_region": 100, "right_eye_region": 100,
+             "lower_face_region": 150, "tongue": 32, "pupils": 1},
+        )
+        spans = sorted((s.start, s.stop) for s in slices.values())
+        self.assertEqual(spans[0][0], 0)
+        self.assertEqual(spans[-1][1], self.model.expression_dim)
+        for (_, stop), (start, _) in zip(spans, spans[1:]):
+            self.assertEqual(stop, start)
+
 
 if __name__ == "__main__":
     unittest.main()

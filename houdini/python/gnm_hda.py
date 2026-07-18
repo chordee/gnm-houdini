@@ -18,6 +18,22 @@ def get_model():
     return _MODEL
 
 
+def group_slices(names):
+    slices = {}
+    start = 0
+    prev = None
+    for i, name in enumerate(names):
+        prefix = str(name).rsplit("_", 1)[0]
+        if prefix != prev:
+            if prev is not None:
+                slices[prev] = slice(start, i)
+            prev = prefix
+            start = i
+    if prev is not None:
+        slices[prev] = slice(start, len(names))
+    return slices
+
+
 def identity_from_seed(model, seed, strength):
     rng = np.random.default_rng(seed)
     return rng.normal(size=model.identity_dim) * strength
