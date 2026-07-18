@@ -14,9 +14,7 @@ A personal research and development project that brings [GNM Head](https://githu
 
 ## What this project does
 
-- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 35,324 triangles) from the GNM Head model. Current parameters:
-  - **Seed** (Int) — which random face to generate.
-  - **Strength** (Float) — how far the face deviates from the average; 0 = the average face.
+- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 35,324 triangles) from the GNM Head model, with full parameter control over identity, expression, and pose (see Usage).
 - **`houdini/python/gnm_hda.py`** — core logic: cached model load, seed-to-identity mapping, mesh generation, geometry write. Uses Houdini's bundled numpy; no TensorFlow on the generation path. A single cook takes on the order of tens of milliseconds.
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
@@ -43,7 +41,6 @@ GNM itself is an external, read-only dependency: this repository contains no mod
 - **Geometry only** — no UVs, textures, or materials
 - **No semantic sampling** — GNM's semantic parameter sampling requires TensorFlow and is out of scope for now
 - **External GNM clone required** — model data is not bundled; you need your own GNM checkout and two environment variables (see below)
-- **Raw error messages** — a missing or misconfigured GNM clone currently fails with a plain Python traceback rather than a friendly pointer to the install steps
 
 ---
 
