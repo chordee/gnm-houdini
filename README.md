@@ -1,13 +1,52 @@
-# GNM Houdini HDA
+# gnm-houdini
 
-A Houdini digital asset (HDA) that generates human head meshes inside Houdini
-using the GNM Head parametric model.
+A personal research and development project that brings [GNM Head](https://github.com/google/GNM) — Google's high-fidelity statistical 3D model of the human head — into SideFX Houdini as a digital asset (HDA), generating parametric head meshes directly inside a SOP network.
 
-MVP: generate a random head mesh from two parameters, Seed and Strength.
+> **Scope:** This project is built and tested for personal use. It is shared openly in case others find it useful, but it comes with no guarantees of stability or completeness. Contributions and issues are welcome.
+
+---
+
+## What is GNM?
+
+[GNM](https://github.com/google/GNM) (Generative aNthropometric Model, pronounced like *genome*) is a family of parametric statistical human models developed by Google. Its first open-source release, **GNM Head**, is a 3D morphable model of the human head offering fine-grained, disentangled control over identity, expression, and head pose, including internal anatomy such as eyeballs, teeth, and tongue. It ships with NumPy, JAX, PyTorch, and TensorFlow backends; this project uses the NumPy backend only.
+
+---
+
+## What this project does
+
+- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 35,324 triangles) from the GNM Head model. Current parameters:
+  - **Seed** (Int) — which random face to generate.
+  - **Strength** (Float) — how far the face deviates from the average; 0 = the average face.
+- **`houdini/python/gnm_hda.py`** — core logic: cached model load, seed-to-identity mapping, mesh generation, geometry write. Uses Houdini's bundled numpy; no TensorFlow on the generation path. A single cook takes on the order of tens of milliseconds.
+- **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
+- **`scripts/build_hda.py`** — reproducible HDA build script.
+- **`tests/test_gnm_hda.py`** — unit tests runnable under hython.
+
+GNM itself is an external, read-only dependency: this repository contains no model code or data, and imports GNM from a separate clone via `PYTHONPATH`.
+
+---
+
+## Possible use cases
+
+- Procedural head generation — scatter seeds to produce varied background or crowd heads
+- Base mesh supply — generate a clean, consistent-topology head as a starting point for sculpting or lookdev
+- Research and pipeline testing — evaluate GNM Head output inside a real DCC environment
+
+---
+
+## Current limitations
+
+- **Only Seed and Strength are exposed** — the model's full parameter set (253-dim identity, 383-dim expression, head/eye pose) is not yet surfaced as HDA controls; this is the primary next step, tracked in [#1](../../issues/1)
+- **Geometry only** — no UVs, textures, or materials
+- **No semantic sampling** — GNM's semantic parameter sampling requires TensorFlow and is out of scope for now
+- **External GNM clone required** — model data is not bundled; you need your own GNM checkout and two environment variables (see below)
+- **Raw error messages** — a missing or misconfigured GNM clone currently fails with a plain Python traceback rather than a friendly pointer to the install steps
+
+---
 
 ## Requirements
 
-- Houdini (tested with 21.0.729; bundled Python 3.11, numpy 1.26)
+- Houdini — tested with 22.0.368 (bundled Python 3.13, numpy 2.3); also verified with 21.0.729 (Python 3.11, numpy 1.26)
 - A clone of GNM: https://github.com/google/GNM
 
 The commands below call `hython`, Houdini's bundled Python interpreter. It lives
@@ -59,3 +98,11 @@ Run the tests:
 ```
 hython -m unittest discover -s tests -v
 ```
+
+---
+
+## License
+
+This project (HDA, Python module, scripts) is released for personal and research use with no restrictions.
+
+GNM is subject to its own license — Apache License 2.0, permissive for both non-commercial and commercial use; see the [GNM repository](https://github.com/google/GNM) for details. This repository does not redistribute any GNM code, model data, or weights.
