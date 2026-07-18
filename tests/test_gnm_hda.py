@@ -5,6 +5,19 @@ import numpy as np
 import gnm_hda
 
 
+class FakeNode:
+    """Duck-types the two hou.Node methods read_params uses."""
+
+    def __init__(self, parms=None):
+        self._parms = dict(parms or {})
+
+    def evalParm(self, name):
+        return self._parms.get(name, 0)
+
+    def evalParmTuple(self, name):
+        return self._parms.get(name, (0.0, 0.0, 0.0))
+
+
 class GnmHdaTest(unittest.TestCase):
 
     @classmethod
@@ -43,17 +56,50 @@ class GnmHdaTest(unittest.TestCase):
     def test_build_geometry_counts(self):
         import hou
         geo = hou.Geometry()
-        gnm_hda.build_geometry(geo, 7, 1.0)
+        gnm_hda.build_geometry(geo, FakeNode({"seed": 7, "strength": 1.0}))
         self.assertEqual(len(geo.iterPoints()), 17821)
         self.assertEqual(len(geo.iterPrims()), 35324)
 
     def test_build_geometry_strength_zero_is_template(self):
         import hou
         geo = hou.Geometry()
-        gnm_hda.build_geometry(geo, 123, 0.0)
+        gnm_hda.build_geometry(geo, FakeNode({"seed": 123, "strength": 0.0}))
         pos = np.array([p.position() for p in geo.iterPoints()])
         template = np.asarray(self.model.template_vertex_positions)
         self.assertTrue(np.allclose(pos, template, atol=1e-5))
+
+    def test_read_params_multiparm_enable_and_clamp(self):
+        node = FakeNode({
+            "seed": 1, "strength": 1.0, "exp_seed": 2, "exp_strength": 0.5,
+            "head_components": 3,
+            "head_enable0": 1, "head_val0": 0.25,
+            "head_enable1": 0, "head_val1": 9.0,   # disabled -> dropped
+            "head_enable2": 1, "head_val2": 0.0,   # zero -> dropped
+            "tongue_components": 999,               # clamped to group size
+            "tongue_enable31": 1, "tongue_val31": -1.0,
+            "eyes_val1": 0.75,
+            "iris_val": 0.5,
+        })
+        params = gnm_hda.read_params(self.model, node)
+        self.assertEqual(params["identity_offsets"],
+                         {"head": {0: 0.25}, "eyes": {1: 0.75}})
+        self.assertEqual(params["expression_offsets"],
+                         {"tongue": {31: -1.0}, "pupils": {0: 0.5}})
+        self.assertEqual(params["seed"], 1)
+        self.assertEqual(params["exp_strength"], 0.5)
+
+    def test_read_params_pose_degrees_to_radians(self):
+        node = FakeNode({
+            "head_rot": (0.0, 180.0, 0.0),
+            "translation": (0.1, 0.2, 0.3),
+        })
+        params = gnm_hda.read_params(self.model, node)
+        head_row = list(self.model.joint_names).index("head")
+        np.testing.assert_allclose(params["rotations"][head_row], [0.0, np.pi, 0.0])
+        np.testing.assert_array_equal(
+            params["rotations"][[i for i in range(self.model.num_joints) if i != head_row]],
+            0.0)
+        np.testing.assert_allclose(params["translation"], [0.1, 0.2, 0.3])
 
     def test_group_slices_synthetic(self):
         names = ["a_000", "a_001", "b_000", "ccc_000", "ccc_001", "ccc_002"]

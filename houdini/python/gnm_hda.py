@@ -7,6 +7,20 @@ from gnm.shape import gnm_numpy
 
 _MODEL = None
 
+IDENTITY_MULTIPARM_GROUPS = {"head": "head", "teeth": "teeth"}
+EXPRESSION_MULTIPARM_GROUPS = {
+    "left_eye_region": "lefteye",
+    "right_eye_region": "righteye",
+    "lower_face_region": "lowerface",
+    "tongue": "tongue",
+}
+JOINT_PARMS = {
+    "neck": "neck_rot",
+    "head": "head_rot",
+    "left_eye": "lefteye_rot",
+    "right_eye": "righteye_rot",
+}
+
 
 def get_model():
     global _MODEL
@@ -71,10 +85,63 @@ def generate(model, identity, expression=None, rotations=None, translation=None)
     return model(identity, expression, rotations, translation)
 
 
-def build_geometry(geo, seed, strength):
+def _multiparm_offsets(node, slices, parm_groups):
+    offsets = {}
+    for prefix, base in parm_groups.items():
+        size = slices[prefix].stop - slices[prefix].start
+        count = min(int(node.evalParm(base + "_components")), size)
+        entries = {}
+        for i in range(count):
+            if node.evalParm(f"{base}_enable{i}"):
+                value = float(node.evalParm(f"{base}_val{i}"))
+                if value:
+                    entries[i] = value
+        if entries:
+            offsets[prefix] = entries
+    return offsets
+
+
+def read_params(model, node):
+    identity_offsets = _multiparm_offsets(
+        node, group_slices(model.identity_names), IDENTITY_MULTIPARM_GROUPS)
+    eyes = {i: float(node.evalParm(f"eyes_val{i}")) for i in range(3)
+            if node.evalParm(f"eyes_val{i}")}
+    if eyes:
+        identity_offsets["eyes"] = eyes
+
+    expression_offsets = _multiparm_offsets(
+        node, group_slices(model.expression_names), EXPRESSION_MULTIPARM_GROUPS)
+    iris = float(node.evalParm("iris_val"))
+    if iris:
+        expression_offsets["pupils"] = {0: iris}
+
+    rotations = np.deg2rad([node.evalParmTuple(JOINT_PARMS[name])
+                            for name in model.joint_names])
+    translation = np.asarray(node.evalParmTuple("translation"), dtype=float)
+
+    return {
+        "seed": int(node.evalParm("seed")),
+        "strength": float(node.evalParm("strength")),
+        "exp_seed": int(node.evalParm("exp_seed")),
+        "exp_strength": float(node.evalParm("exp_strength")),
+        "identity_offsets": identity_offsets,
+        "expression_offsets": expression_offsets,
+        "rotations": rotations,
+        "translation": translation,
+    }
+
+
+def build_geometry(geo, node):
     model = get_model()
-    identity = identity_from_seed(model, seed, strength)
-    verts = np.asarray(generate(model, identity), dtype=float)
+    params = read_params(model, node)
+    identity = compose_identity(
+        model, params["seed"], params["strength"], params["identity_offsets"])
+    expression = compose_expression(
+        model, params["exp_seed"], params["exp_strength"], params["expression_offsets"])
+    verts = np.asarray(
+        generate(model, identity, expression,
+                 params["rotations"], params["translation"]),
+        dtype=float)
     tris = np.asarray(model.triangles, dtype=int)
     geo.createPoints(verts.tolist())
     geo.createPolygons(tris.tolist())
