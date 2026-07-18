@@ -67,10 +67,7 @@ def compose_expression(model, seed, strength, offsets):
     return apply_offsets(base, group_slices(model.expression_names), offsets)
 
 
-def generate(model, identity):
-    expression = np.zeros(model.expression_dim)
-    rotations = np.zeros((model.num_joints, 3))
-    translation = np.zeros(3)
+def generate(model, identity, expression=None, rotations=None, translation=None):
     return model(identity, expression, rotations, translation)
 
 

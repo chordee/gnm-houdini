@@ -114,6 +114,32 @@ class GnmHdaTest(unittest.TestCase):
         expected[382] = 1.0
         np.testing.assert_array_equal(out, expected)
 
+    def test_generate_translation_shifts_mesh(self):
+        zero = np.zeros(self.model.identity_dim)
+        base = np.asarray(gnm_hda.generate(self.model, zero))
+        moved = np.asarray(gnm_hda.generate(
+            self.model, zero, translation=np.array([0.1, 0.0, 0.0])))
+        np.testing.assert_allclose(moved - base,
+                                   np.tile([0.1, 0.0, 0.0], (base.shape[0], 1)),
+                                   atol=1e-6)
+
+    def test_generate_head_rotation_changes_mesh(self):
+        zero = np.zeros(self.model.identity_dim)
+        base = np.asarray(gnm_hda.generate(self.model, zero))
+        rot = np.zeros((self.model.num_joints, 3))
+        rot[list(self.model.joint_names).index("head")] = [0.0, 0.5, 0.0]
+        posed = np.asarray(gnm_hda.generate(self.model, zero, rotations=rot))
+        self.assertGreater(np.abs(posed - base).max(), 1e-3)
+
+    def test_generate_full_turn_is_identity_rotation(self):
+        # Pins the axis-angle unit as radians: a 2*pi turn returns to rest.
+        zero = np.zeros(self.model.identity_dim)
+        base = np.asarray(gnm_hda.generate(self.model, zero))
+        rot = np.zeros((self.model.num_joints, 3))
+        rot[list(self.model.joint_names).index("head")] = [0.0, 2.0 * np.pi, 0.0]
+        turned = np.asarray(gnm_hda.generate(self.model, zero, rotations=rot))
+        np.testing.assert_allclose(turned, base, atol=1e-4)
+
 
 if __name__ == "__main__":
     unittest.main()
