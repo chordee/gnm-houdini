@@ -7,14 +7,104 @@ Usage:
 import sys
 
 import hou
+import gnm_hda
 
 PY_SOP_CODE = """import gnm_hda
 node = hou.pwd()
-gnm_hda.build_geometry(node.geometry(), node.parent().evalParm("seed"), node.parent().evalParm("strength"))
+gnm_hda.build_geometry(node.geometry(), node.parent())
 """
+
+ORDER_HELP = (
+    "Lower-numbered components make larger, more global changes;"
+    " higher-numbered ones are subtler. Typical useful range is -3 to 3."
+)
+
+
+def _slider(name, label):
+    return hou.FloatParmTemplate(
+        name, label, 1,
+        default_value=(0.0,),
+        min=-3.0, max=3.0, min_is_strict=False, max_is_strict=False,
+        help=ORDER_HELP,
+    )
+
+
+def _multiparm_block(base, label, size):
+    folder = hou.FolderParmTemplate(
+        base + "_components",
+        f"{label} Components (max {size})",
+        folder_type=hou.folderType.MultiparmBlock,
+        tags={"multistartoffset": "0"},
+    )
+    enable = hou.ToggleParmTemplate(
+        base + "_enable#", "Enable", default_value=True,
+        help="Off ignores this component's offset but keeps its value and keys.",
+    )
+    enable.setJoinWithNext(True)
+    value = _slider(base + "_val#", "Component #")
+    value.setConditional(
+        hou.parmCondType.DisableWhen, "{ " + base + "_enable# == 0 }")
+    folder.addParmTemplate(enable)
+    folder.addParmTemplate(value)
+    return folder
+
+
+def _vec3(name, label):
+    return hou.FloatParmTemplate(
+        name, label, 3, default_value=(0.0, 0.0, 0.0),
+        naming_scheme=hou.parmNamingScheme.XYZW,
+    )
+
+
+def _sizes(names):
+    return {prefix: sl.stop - sl.start
+            for prefix, sl in gnm_hda.group_slices(names).items()}
+
+
+def parameter_templates(model):
+    id_sizes = _sizes(model.identity_names)
+    exp_sizes = _sizes(model.expression_names)
+
+    identity = hou.FolderParmTemplate("identity_folder", "Identity")
+    identity.addParmTemplate(
+        hou.IntParmTemplate("seed", "Seed", 1, default_value=(0,)))
+    identity.addParmTemplate(
+        hou.FloatParmTemplate("strength", "Strength", 1, default_value=(1.0,)))
+    identity.addParmTemplate(
+        _multiparm_block("head", "Head", id_sizes["head"]))
+    for i in range(id_sizes["eyes"]):
+        identity.addParmTemplate(_slider(f"eyes_val{i}", f"Eyeball {i}"))
+    identity.addParmTemplate(
+        _multiparm_block("teeth", "Teeth", id_sizes["teeth"]))
+
+    expression = hou.FolderParmTemplate("expression_folder", "Expression")
+    expression.addParmTemplate(
+        hou.IntParmTemplate("exp_seed", "Exp Seed", 1, default_value=(0,)))
+    expression.addParmTemplate(
+        hou.FloatParmTemplate("exp_strength", "Exp Strength", 1,
+                              default_value=(0.0,)))
+    for prefix, base, label in (
+        ("left_eye_region", "lefteye", "Left Eye"),
+        ("right_eye_region", "righteye", "Right Eye"),
+        ("lower_face_region", "lowerface", "Lower Face"),
+        ("tongue", "tongue", "Tongue"),
+    ):
+        expression.addParmTemplate(
+            _multiparm_block(base, label, exp_sizes[prefix]))
+    expression.addParmTemplate(_slider("iris_val", "Iris"))
+
+    pose = hou.FolderParmTemplate("pose_folder", "Pose")
+    for joint, parm in gnm_hda.JOINT_PARMS.items():
+        label = joint.replace("_", " ").title() + " Rotation"
+        pose.addParmTemplate(_vec3(parm, label))
+    pose.addParmTemplate(_vec3("translation", "Translation"))
+
+    return (identity, expression, pose)
 
 
 def build(otl_path):
+    model = gnm_hda.get_model()
+
     container = hou.node("/obj").createNode("geo", "gnm_build")
     subnet = container.createNode("subnet", "gnm_head")
 
@@ -36,8 +126,8 @@ def build(otl_path):
 
     defn = asset.type().definition()
     ptg = defn.parmTemplateGroup()
-    ptg.append(hou.IntParmTemplate("seed", "Seed", 1, default_value=(0,)))
-    ptg.append(hou.FloatParmTemplate("strength", "Strength", 1, default_value=(1.0,)))
+    for template in parameter_templates(model):
+        ptg.append(template)
     defn.setParmTemplateGroup(ptg)
     defn.save(otl_path)
     print("built HDA:", otl_path)
