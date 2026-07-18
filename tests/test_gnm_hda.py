@@ -83,6 +83,37 @@ class GnmHdaTest(unittest.TestCase):
         for (_, stop), (start, _) in zip(spans, spans[1:]):
             self.assertEqual(stop, start)
 
+    def test_expression_from_seed_strength_zero_is_neutral(self):
+        e = gnm_hda.expression_from_seed(self.model, 5, 0.0)
+        np.testing.assert_array_equal(e, np.zeros(self.model.expression_dim))
+
+    def test_apply_offsets_adds_at_global_indices(self):
+        base = np.zeros(6)
+        slices = {"a": slice(0, 2), "b": slice(2, 6)}
+        out = gnm_hda.apply_offsets(base, slices, {"a": {1: 0.5}, "b": {0: -1.0, 3: 2.0}})
+        np.testing.assert_array_equal(out, [0.0, 0.5, -1.0, 0.0, 0.0, 2.0])
+
+    def test_apply_offsets_ignores_out_of_range_and_unknown(self):
+        base = np.zeros(3)
+        slices = {"a": slice(0, 3)}
+        out = gnm_hda.apply_offsets(base, slices, {"a": {5: 9.0}, "nope": {0: 9.0}})
+        np.testing.assert_array_equal(out, base)
+        self.assertIsNot(out, base)
+
+    def test_compose_identity_offsets_stack_on_seed_base(self):
+        base = gnm_hda.identity_from_seed(self.model, 7, 1.0)
+        out = gnm_hda.compose_identity(self.model, 7, 1.0, {"head": {3: 1.5}, "teeth": {0: -2.0}})
+        expected = base.copy()
+        expected[3] += 1.5
+        expected[173] += -2.0
+        np.testing.assert_array_equal(out, expected)
+
+    def test_compose_expression_neutral_plus_offset(self):
+        out = gnm_hda.compose_expression(self.model, 0, 0.0, {"pupils": {0: 1.0}})
+        expected = np.zeros(self.model.expression_dim)
+        expected[382] = 1.0
+        np.testing.assert_array_equal(out, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

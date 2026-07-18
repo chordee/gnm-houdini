@@ -39,6 +39,34 @@ def identity_from_seed(model, seed, strength):
     return rng.normal(size=model.identity_dim) * strength
 
 
+def expression_from_seed(model, seed, strength):
+    rng = np.random.default_rng(seed)
+    return rng.normal(size=model.expression_dim) * strength
+
+
+def apply_offsets(base, slices, offsets):
+    out = np.array(base, dtype=float)
+    for group, entries in offsets.items():
+        sl = slices.get(group)
+        if sl is None:
+            continue
+        size = sl.stop - sl.start
+        for index, value in entries.items():
+            if 0 <= index < size:
+                out[sl.start + index] += value
+    return out
+
+
+def compose_identity(model, seed, strength, offsets):
+    base = identity_from_seed(model, seed, strength)
+    return apply_offsets(base, group_slices(model.identity_names), offsets)
+
+
+def compose_expression(model, seed, strength, offsets):
+    base = expression_from_seed(model, seed, strength)
+    return apply_offsets(base, group_slices(model.expression_names), offsets)
+
+
 def generate(model, identity):
     expression = np.zeros(model.expression_dim)
     rotations = np.zeros((model.num_joints, 3))
