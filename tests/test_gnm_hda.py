@@ -6,16 +6,39 @@ import gnm_hda
 
 
 class FakeNode:
-    """Duck-types the two hou.Node methods read_params uses."""
+    """Duck-types the two hou.Node methods read_params uses.
+
+    Faithful to real hou.Node: evalParm/evalParmTuple raise on parm names
+    that don't exist on the node. Callers only need to override the parms
+    a given test cares about; everything read_params always reads has a
+    default here so unrelated tests don't have to spell it out.
+    """
+
+    _DEFAULTS = {
+        "seed": 0, "strength": 1.0, "exp_seed": 0, "exp_strength": 0.0,
+        "head_components": 0, "teeth_components": 0,
+        "lefteye_components": 0, "righteye_components": 0,
+        "lowerface_components": 0, "tongue_components": 0,
+        "eyes_val0": 0.0, "eyes_val1": 0.0, "eyes_val2": 0.0,
+        "iris_val": 0.0,
+        "neck_rot": (0.0, 0.0, 0.0), "head_rot": (0.0, 0.0, 0.0),
+        "lefteye_rot": (0.0, 0.0, 0.0), "righteye_rot": (0.0, 0.0, 0.0),
+        "translation": (0.0, 0.0, 0.0),
+    }
 
     def __init__(self, parms=None):
-        self._parms = dict(parms or {})
+        self._parms = dict(self._DEFAULTS)
+        self._parms.update(parms or {})
 
     def evalParm(self, name):
-        return self._parms.get(name, 0)
+        if name not in self._parms:
+            raise KeyError(name)
+        return self._parms[name]
 
     def evalParmTuple(self, name):
-        return self._parms.get(name, (0.0, 0.0, 0.0))
+        if name not in self._parms:
+            raise KeyError(name)
+        return self._parms[name]
 
 
 class GnmHdaTest(unittest.TestCase):
@@ -76,6 +99,7 @@ class GnmHdaTest(unittest.TestCase):
             "head_enable1": 0, "head_val1": 9.0,   # disabled -> dropped
             "head_enable2": 1, "head_val2": 0.0,   # zero -> dropped
             "tongue_components": 999,               # clamped to group size
+            **{f"tongue_enable{i}": 0 for i in range(32)},
             "tongue_enable31": 1, "tongue_val31": -1.0,
             "eyes_val1": 0.75,
             "iris_val": 0.5,

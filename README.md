@@ -97,7 +97,7 @@ grouped in three tabs:
 
 ## Development
 
-Rebuild the HDA (run from the repository root):
+Rebuild the HDA (run from the repository root; needs the same environment as Installation, since the build reads group sizes from the model):
 
 ```
 hython scripts/build_hda.py houdini/otls/gnm.gnm_head.1.0.hda
