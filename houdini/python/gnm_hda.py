@@ -1,5 +1,6 @@
 """Core logic for the GNM Head HDA. Callable headlessly via hython."""
 
+import hou
 import numpy as np
 
 try:
@@ -96,6 +97,14 @@ def compose_expression(model, seed, strength, offsets):
 
 def generate(model, identity, expression=None, rotations=None, translation=None):
     return model(identity, expression, rotations, translation)
+
+
+def add_uv_attribute(geo, model):
+    geo.addAttrib(hou.attribType.Vertex, "uv", (0.0, 0.0, 0.0))
+    tri_uvs = np.asarray(model.triangle_uvs, dtype=float)
+    flat = np.zeros((tri_uvs.shape[0] * tri_uvs.shape[1], 3), dtype=float)
+    flat[:, :2] = tri_uvs.reshape(-1, 2)
+    geo.setVertexFloatAttribValues("uv", flat.ravel().tolist())
 
 
 def _multiparm_offsets(node, slices, parm_groups):
