@@ -111,6 +111,18 @@ class GnmHdaTest(unittest.TestCase):
         template = np.asarray(self.model.template_vertex_positions)
         self.assertTrue(np.allclose(pos, template, atol=1e-5))
 
+    def test_build_geometry_has_uv_attribute(self):
+        import hou
+        geo = hou.Geometry()
+        gnm_hda.build_geometry(geo, FakeNode({"seed": 7, "strength": 1.0}))
+        self.assertIsNotNone(geo.findVertexAttrib("uv"))
+        prim = geo.iterPrims()[0]
+        u, v, w = prim.vertices()[0].attribValue("uv")
+        tri_uvs = np.asarray(self.model.triangle_uvs, dtype=float)
+        self.assertAlmostEqual(u, tri_uvs[0, 0, 0], places=6)
+        self.assertAlmostEqual(v, tri_uvs[0, 0, 1], places=6)
+        self.assertEqual(w, 0.0)
+
     def test_read_params_multiparm_enable_and_clamp(self):
         node = FakeNode({
             "seed": 1, "strength": 1.0, "exp_seed": 2, "exp_strength": 0.5,

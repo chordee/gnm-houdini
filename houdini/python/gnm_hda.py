@@ -183,3 +183,4 @@ def build_geometry(geo, node):
     tris = np.asarray(model.triangles, dtype=int)
     geo.createPoints(verts.tolist())
     geo.createPolygons(tris.tolist())
+    add_uv_attribute(geo, model)
