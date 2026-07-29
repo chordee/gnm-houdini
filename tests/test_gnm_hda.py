@@ -96,6 +96,18 @@ class GnmHdaTest(unittest.TestCase):
                 self.assertAlmostEqual(v, tri_uvs[i, j, 1], places=6)
                 self.assertEqual(w, 0.0)
 
+    def test_add_uv_attribute_rejects_mismatched_triangle_count(self):
+        import hou
+
+        class FakeModel:
+            triangles = np.zeros((3, 3), dtype=int)
+            triangle_uvs = np.zeros((2, 3, 2), dtype=float)
+
+        geo = hou.Geometry()
+        geo.createPoints([(0.0, 0.0, 0.0)] * 3)
+        with self.assertRaises(AssertionError):
+            gnm_hda.add_uv_attribute(geo, FakeModel())
+
     def test_build_geometry_counts(self):
         import hou
         geo = hou.Geometry()
