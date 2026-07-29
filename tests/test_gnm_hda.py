@@ -5,6 +5,42 @@ import numpy as np
 import gnm_hda
 
 
+class FakeNode:
+    """Duck-types the two hou.Node methods read_params uses.
+
+    Faithful to real hou.Node: evalParm/evalParmTuple raise on parm names
+    that don't exist on the node. Callers only need to override the parms
+    a given test cares about; everything read_params always reads has a
+    default here so unrelated tests don't have to spell it out.
+    """
+
+    _DEFAULTS = {
+        "seed": 0, "strength": 1.0, "exp_seed": 0, "exp_strength": 0.0,
+        "head_components": 0, "teeth_components": 0,
+        "lefteye_components": 0, "righteye_components": 0,
+        "lowerface_components": 0, "tongue_components": 0,
+        "eyes_val0": 0.0, "eyes_val1": 0.0, "eyes_val2": 0.0,
+        "iris_val": 0.0,
+        "neck_rot": (0.0, 0.0, 0.0), "head_rot": (0.0, 0.0, 0.0),
+        "lefteye_rot": (0.0, 0.0, 0.0), "righteye_rot": (0.0, 0.0, 0.0),
+        "translation": (0.0, 0.0, 0.0),
+    }
+
+    def __init__(self, parms=None):
+        self._parms = dict(self._DEFAULTS)
+        self._parms.update(parms or {})
+
+    def evalParm(self, name):
+        if name not in self._parms:
+            raise KeyError(name)
+        return self._parms[name]
+
+    def evalParmTuple(self, name):
+        if name not in self._parms:
+            raise KeyError(name)
+        return self._parms[name]
+
+
 class GnmHdaTest(unittest.TestCase):
 
     @classmethod
@@ -43,17 +79,167 @@ class GnmHdaTest(unittest.TestCase):
     def test_build_geometry_counts(self):
         import hou
         geo = hou.Geometry()
-        gnm_hda.build_geometry(geo, 7, 1.0)
+        gnm_hda.build_geometry(geo, FakeNode({"seed": 7, "strength": 1.0}))
         self.assertEqual(len(geo.iterPoints()), 17821)
         self.assertEqual(len(geo.iterPrims()), 35324)
 
     def test_build_geometry_strength_zero_is_template(self):
         import hou
         geo = hou.Geometry()
-        gnm_hda.build_geometry(geo, 123, 0.0)
+        gnm_hda.build_geometry(geo, FakeNode({"seed": 123, "strength": 0.0}))
         pos = np.array([p.position() for p in geo.iterPoints()])
         template = np.asarray(self.model.template_vertex_positions)
         self.assertTrue(np.allclose(pos, template, atol=1e-5))
+
+    def test_read_params_multiparm_enable_and_clamp(self):
+        node = FakeNode({
+            "seed": 1, "strength": 1.0, "exp_seed": 2, "exp_strength": 0.5,
+            "head_components": 3,
+            "head_enable0": 1, "head_val0": 0.25,
+            "head_enable1": 0, "head_val1": 9.0,   # disabled -> dropped
+            "head_enable2": 1, "head_val2": 0.0,   # zero -> dropped
+            "tongue_components": 999,               # clamped to group size
+            **{f"tongue_enable{i}": 0 for i in range(32)},
+            "tongue_enable31": 1, "tongue_val31": -1.0,
+            "eyes_val1": 0.75,
+            "iris_val": 0.5,
+        })
+        params = gnm_hda.read_params(self.model, node)
+        self.assertEqual(params["identity_offsets"],
+                         {"head": {0: 0.25}, "eyes": {1: 0.75}})
+        self.assertEqual(params["expression_offsets"],
+                         {"tongue": {31: -1.0}, "pupils": {0: 0.5}})
+        self.assertEqual(params["seed"], 1)
+        self.assertEqual(params["exp_strength"], 0.5)
+
+    def test_read_params_pose_degrees_to_radians(self):
+        node = FakeNode({
+            "head_rot": (0.0, 180.0, 0.0),
+            "translation": (0.1, 0.2, 0.3),
+        })
+        params = gnm_hda.read_params(self.model, node)
+        head_row = list(self.model.joint_names).index("head")
+        np.testing.assert_allclose(params["rotations"][head_row], [0.0, np.pi, 0.0])
+        np.testing.assert_array_equal(
+            params["rotations"][[i for i in range(self.model.num_joints) if i != head_row]],
+            0.0)
+        np.testing.assert_allclose(params["translation"], [0.1, 0.2, 0.3])
+
+    def test_group_slices_synthetic(self):
+        names = ["a_000", "a_001", "b_000", "ccc_000", "ccc_001", "ccc_002"]
+        self.assertEqual(
+            gnm_hda.group_slices(names),
+            {"a": slice(0, 2), "b": slice(2, 3), "ccc": slice(3, 6)},
+        )
+
+    def test_group_slices_identity_matches_model(self):
+        slices = gnm_hda.group_slices(self.model.identity_names)
+        self.assertEqual(
+            slices,
+            {"head": slice(0, 170), "eyes": slice(170, 173), "teeth": slice(173, 253)},
+        )
+
+    def test_group_slices_expression_covers_all_dims(self):
+        slices = gnm_hda.group_slices(self.model.expression_names)
+        sizes = {k: s.stop - s.start for k, s in slices.items()}
+        self.assertEqual(
+            sizes,
+            {"left_eye_region": 100, "right_eye_region": 100,
+             "lower_face_region": 150, "tongue": 32, "pupils": 1},
+        )
+        spans = sorted((s.start, s.stop) for s in slices.values())
+        self.assertEqual(spans[0][0], 0)
+        self.assertEqual(spans[-1][1], self.model.expression_dim)
+        for (_, stop), (start, _) in zip(spans, spans[1:]):
+            self.assertEqual(stop, start)
+
+    def test_expression_from_seed_strength_zero_is_neutral(self):
+        e = gnm_hda.expression_from_seed(self.model, 5, 0.0)
+        np.testing.assert_array_equal(e, np.zeros(self.model.expression_dim))
+
+    def test_apply_offsets_adds_at_global_indices(self):
+        base = np.zeros(6)
+        slices = {"a": slice(0, 2), "b": slice(2, 6)}
+        out = gnm_hda.apply_offsets(base, slices, {"a": {1: 0.5}, "b": {0: -1.0, 3: 2.0}})
+        np.testing.assert_array_equal(out, [0.0, 0.5, -1.0, 0.0, 0.0, 2.0])
+
+    def test_apply_offsets_ignores_out_of_range_and_unknown(self):
+        base = np.zeros(3)
+        slices = {"a": slice(0, 3)}
+        out = gnm_hda.apply_offsets(base, slices, {"a": {5: 9.0}, "nope": {0: 9.0}})
+        np.testing.assert_array_equal(out, base)
+        self.assertIsNot(out, base)
+
+    def test_compose_identity_offsets_stack_on_seed_base(self):
+        base = gnm_hda.identity_from_seed(self.model, 7, 1.0)
+        out = gnm_hda.compose_identity(self.model, 7, 1.0, {"head": {3: 1.5}, "teeth": {0: -2.0}})
+        expected = base.copy()
+        expected[3] += 1.5
+        expected[173] += -2.0
+        np.testing.assert_array_equal(out, expected)
+
+    def test_compose_expression_neutral_plus_offset(self):
+        out = gnm_hda.compose_expression(self.model, 0, 0.0, {"pupils": {0: 1.0}})
+        expected = np.zeros(self.model.expression_dim)
+        expected[382] = 1.0
+        np.testing.assert_array_equal(out, expected)
+
+    def test_generate_translation_shifts_mesh(self):
+        zero = np.zeros(self.model.identity_dim)
+        base = np.asarray(gnm_hda.generate(self.model, zero))
+        moved = np.asarray(gnm_hda.generate(
+            self.model, zero, translation=np.array([0.1, 0.0, 0.0])))
+        np.testing.assert_allclose(moved - base,
+                                   np.tile([0.1, 0.0, 0.0], (base.shape[0], 1)),
+                                   atol=1e-6)
+
+    def test_generate_head_rotation_changes_mesh(self):
+        zero = np.zeros(self.model.identity_dim)
+        base = np.asarray(gnm_hda.generate(self.model, zero))
+        rot = np.zeros((self.model.num_joints, 3))
+        rot[list(self.model.joint_names).index("head")] = [0.0, 0.5, 0.0]
+        posed = np.asarray(gnm_hda.generate(self.model, zero, rotations=rot))
+        self.assertGreater(np.abs(posed - base).max(), 1e-3)
+
+    def test_generate_full_turn_is_identity_rotation(self):
+        # Pins the axis-angle unit as radians: a 2*pi turn returns to rest.
+        zero = np.zeros(self.model.identity_dim)
+        base = np.asarray(gnm_hda.generate(self.model, zero))
+        rot = np.zeros((self.model.num_joints, 3))
+        rot[list(self.model.joint_names).index("head")] = [0.0, 2.0 * np.pi, 0.0]
+        turned = np.asarray(gnm_hda.generate(self.model, zero, rotations=rot))
+        np.testing.assert_allclose(turned, base, atol=1e-4)
+
+    def test_import_error_message_points_to_readme(self):
+        import subprocess, sys, os, pathlib
+        repo = pathlib.Path(gnm_hda.__file__).resolve().parents[2]
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(repo / "houdini" / "python")  # no GNM, no deps
+        for var in ("HOUDINI_PACKAGE_DIR", "GNM_HOUDINI", "GNM_REPO"):
+            env.pop(var, None)  # keep the package from re-adding GNM paths
+        proc = subprocess.run(
+            # -S skips site-packages so a GNM install there can't leak in and
+            # make the import unexpectedly succeed; PYTHONPATH is still honored.
+            [sys.executable, "-S", "-c", "import gnm_hda"],
+            capture_output=True, text=True, env=env)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("README", proc.stderr)
+        self.assertIn("GNM_REPO", proc.stderr)
+
+    def test_model_load_error_message_points_to_readme(self):
+        import unittest.mock as mock
+        previous_model = gnm_hda._MODEL
+        gnm_hda._MODEL = None
+        def boom(*args, **kwargs):
+            raise FileNotFoundError("gnm_head.npz missing")
+        try:
+            with mock.patch.object(
+                    gnm_hda.gnm_numpy.GNM, "from_local", staticmethod(boom)):
+                with self.assertRaises(RuntimeError) as ctx:
+                    gnm_hda.get_model()
+                self.assertIn("README", str(ctx.exception))
+        finally:
+            gnm_hda._MODEL = previous_model
 
 
 if __name__ == "__main__":

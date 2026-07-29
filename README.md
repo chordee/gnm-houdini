@@ -14,9 +14,7 @@ A personal research and development project that brings [GNM Head](https://githu
 
 ## What this project does
 
-- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 35,324 triangles) from the GNM Head model. Current parameters:
-  - **Seed** (Int) — which random face to generate.
-  - **Strength** (Float) — how far the face deviates from the average; 0 = the average face.
+- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 35,324 triangles) from the GNM Head model, with full parameter control over identity, expression, and pose (see Usage).
 - **`houdini/python/gnm_hda.py`** — core logic: cached model load, seed-to-identity mapping, mesh generation, geometry write. Uses Houdini's bundled numpy; no TensorFlow on the generation path. A single cook takes on the order of tens of milliseconds.
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
@@ -36,11 +34,13 @@ GNM itself is an external, read-only dependency: this repository contains no mod
 
 ## Current limitations
 
-- **Only Seed and Strength are exposed** — the model's full parameter set (253-dim identity, 383-dim expression, head/eye pose) is not yet surfaced as HDA controls; this is the primary next step, tracked in [#1](../../issues/1)
+- **Numbered sliders only** — identity/expression components are statistical
+  basis coefficients with no semantic labels (this is inherent to the model
+  data); sliders are numbered per group, with low numbers making the biggest
+  changes. Semantic control is planned for a future iteration ([#1](../../issues/1))
 - **Geometry only** — no UVs, textures, or materials
 - **No semantic sampling** — GNM's semantic parameter sampling requires TensorFlow and is out of scope for now
 - **External GNM clone required** — model data is not bundled; you need your own GNM checkout and two environment variables (see below)
-- **Raw error messages** — a missing or misconfigured GNM clone currently fails with a plain Python traceback rather than a friendly pointer to the install steps
 
 ---
 
@@ -80,17 +80,33 @@ replace `hython` with its full path.
 
 ## Usage
 
-Launch Houdini and create a `GNM Head` node in a SOP context:
+Launch Houdini and create a `GNM Head` node in a SOP context. Parameters are
+grouped in three tabs:
 
-- `Seed`: change the number to get a different face.
-- `Strength`: how far the face deviates from the average; 0 = the average face.
+- **Identity** — `Seed`/`Strength` pick a random base face (0 = the average
+  face). The Head and Teeth component lists plus three Eyeball sliders add
+  per-component offsets on top of the base: set a list's count to expose that
+  many components (entry N always controls component N; low-numbered
+  components make the biggest changes). Each entry's toggle mutes that
+  component without losing its value or animation keys.
+- **Expression** — same pattern: `Exp Seed`/`Exp Strength` (default 0 =
+  neutral) plus per-region component lists (Left/Right Eye, Lower Face,
+  Tongue) and an Iris slider.
+- **Pose** — axis-angle rotations in degrees for the neck, head, and each
+  eyeball, plus a global translation.
 
 ## Development
 
-Rebuild the HDA (run from the repository root):
+Rebuild the HDA (run from the repository root; needs the same environment as Installation, since the build reads group sizes from the model):
 
-```
+```sh
 hython scripts/build_hda.py houdini/otls/gnm.gnm_head.1.0.hda
+```
+
+Verify the built HDA end-to-end (needs the package env from Installation):
+
+```sh
+hython scripts/verify_hda.py
 ```
 
 Run the tests:

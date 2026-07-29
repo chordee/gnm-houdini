@@ -1,0 +1,58 @@
+"""Fresh-session verification of the built HDA. Run with hython.
+
+Requires GNM_HOUDINI, GNM_REPO, HOUDINI_PACKAGE_DIR to be set so the
+package provides PYTHONPATH and hpath, like a real user session.
+"""
+
+import numpy as np
+
+import hou
+
+EXPECTED_TOP_PARMS = {
+    "seed", "strength", "head_components", "eyes_val0", "eyes_val1",
+    "eyes_val2", "teeth_components", "exp_seed", "exp_strength",
+    "lefteye_components", "righteye_components", "lowerface_components",
+    "tongue_components", "iris_val", "neck_rotx", "head_rotx",
+    "lefteye_rotx", "righteye_rotx", "translationx",
+}
+
+
+def main():
+    geo_node = hou.node("/obj").createNode("geo", "verify")
+    head = geo_node.createNode("gnm::gnm_head::1.0")
+
+    names = {p.name() for p in head.parms()}
+    missing = EXPECTED_TOP_PARMS - names
+    assert not missing, f"missing parms: {sorted(missing)}"
+
+    head.cook(force=True)
+    geo = head.geometry()
+    assert geo.intrinsicValue("pointcount") == 17821, geo.intrinsicValue("pointcount")
+    assert geo.intrinsicValue("primitivecount") == 35324
+
+    default_pos = np.array(geo.pointFloatAttribValues("P"))
+
+    head.parm("head_components").set(1)
+    head.parm("head_val0").set(2.0)
+    head.cook(force=True)
+    offset_pos = np.array(head.geometry().pointFloatAttribValues("P"))
+    assert np.abs(offset_pos - default_pos).max() > 1e-4, "head_val0 had no effect"
+
+    head.parm("head_enable0").set(0)
+    head.cook(force=True)
+    disabled_pos = np.array(head.geometry().pointFloatAttribValues("P"))
+    assert np.allclose(disabled_pos, default_pos, atol=1e-6), "enable toggle had no effect"
+
+    head.parm("head_enable0").set(1)
+    head.parm("head_val0").set(0.0)
+    head.parmTuple("translation").set((0.25, 0.0, 0.0))
+    head.cook(force=True)
+    moved_pos = np.array(head.geometry().pointFloatAttribValues("P")).reshape(-1, 3)
+    delta = moved_pos - default_pos.reshape(-1, 3)
+    assert np.allclose(delta, [0.25, 0.0, 0.0], atol=1e-5), "translation mismatch"
+
+    print("verify_hda: all checks passed")
+
+
+if __name__ == "__main__":
+    main()
