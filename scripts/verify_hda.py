@@ -30,6 +30,10 @@ def main():
     assert geo.intrinsicValue("pointcount") == 17821, geo.intrinsicValue("pointcount")
     assert geo.intrinsicValue("primitivecount") == 35324
 
+    uv_attrib = geo.findVertexAttrib("uv")
+    assert uv_attrib is not None, "uv vertex attribute missing"
+    assert uv_attrib.size() == 3, f"expected 3-float uv attribute, got size {uv_attrib.size()}"
+
     default_pos = np.array(geo.pointFloatAttribValues("P"))
 
     head.parm("head_components").set(1)

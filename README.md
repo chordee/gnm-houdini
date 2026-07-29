@@ -14,7 +14,7 @@ A personal research and development project that brings [GNM Head](https://githu
 
 ## What this project does
 
-- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 35,324 triangles) from the GNM Head model, with full parameter control over identity, expression, and pose (see Usage).
+- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 35,324 triangles) from the GNM Head model, with full parameter control over identity, expression, and pose (see Usage), and seam-correct per-corner UVs (a `uv` vertex attribute) ready for texturing.
 - **`houdini/python/gnm_hda.py`** — core logic: cached model load, seed-to-identity mapping, mesh generation, geometry write. Uses Houdini's bundled numpy; no TensorFlow on the generation path. A single cook takes on the order of tens of milliseconds.
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
@@ -38,7 +38,7 @@ GNM itself is an external, read-only dependency: this repository contains no mod
   basis coefficients with no semantic labels (this is inherent to the model
   data); sliders are numbered per group, with low numbers making the biggest
   changes. Semantic control is planned for a future iteration ([#1](../../issues/1))
-- **Geometry only** — no UVs, textures, or materials
+- **No textures or materials** — the mesh carries UVs, but no material or texture is wired in (GNM ships one modeling reference image, not a skin texture)
 - **No semantic sampling** — GNM's semantic parameter sampling requires TensorFlow and is out of scope for now
 - **External GNM clone required** — model data is not bundled; you need your own GNM checkout and two environment variables (see below)
 
