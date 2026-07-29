@@ -102,10 +102,12 @@ def generate(model, identity, expression=None, rotations=None, translation=None)
 def add_uv_attribute(geo, model):
     tris = np.asarray(model.triangles, dtype=int)
     tri_uvs = np.asarray(model.triangle_uvs, dtype=float)
-    assert tri_uvs.shape[0] == tris.shape[0], (
-        f"model.triangle_uvs has {tri_uvs.shape[0]} rows but "
-        f"model.triangles has {tris.shape[0]} — they must correspond 1:1"
-    )
+    expected_shape = (tris.shape[0], 3, 2)
+    if tri_uvs.shape != expected_shape:
+        raise ValueError(
+            f"model.triangle_uvs has shape {tri_uvs.shape}, expected"
+            f" {expected_shape} to correspond 1:1 with model.triangles"
+        )
     geo.addAttrib(hou.attribType.Vertex, "uv", (0.0, 0.0, 0.0))
     flat = np.zeros((tri_uvs.shape[0] * tri_uvs.shape[1], 3), dtype=float)
     flat[:, :2] = tri_uvs.reshape(-1, 2)

@@ -105,7 +105,31 @@ class GnmHdaTest(unittest.TestCase):
 
         geo = hou.Geometry()
         geo.createPoints([(0.0, 0.0, 0.0)] * 3)
-        with self.assertRaises(AssertionError):
+        with self.assertRaises(ValueError):
+            gnm_hda.add_uv_attribute(geo, FakeModel())
+
+    def test_add_uv_attribute_rejects_wrong_corner_count(self):
+        import hou
+
+        class FakeModel:
+            triangles = np.zeros((3, 3), dtype=int)
+            triangle_uvs = np.zeros((3, 4, 2), dtype=float)
+
+        geo = hou.Geometry()
+        geo.createPoints([(0.0, 0.0, 0.0)] * 3)
+        with self.assertRaises(ValueError):
+            gnm_hda.add_uv_attribute(geo, FakeModel())
+
+    def test_add_uv_attribute_rejects_wrong_component_count(self):
+        import hou
+
+        class FakeModel:
+            triangles = np.zeros((3, 3), dtype=int)
+            triangle_uvs = np.zeros((3, 3, 3), dtype=float)
+
+        geo = hou.Geometry()
+        geo.createPoints([(0.0, 0.0, 0.0)] * 3)
+        with self.assertRaises(ValueError):
             gnm_hda.add_uv_attribute(geo, FakeModel())
 
     def test_build_geometry_counts(self):

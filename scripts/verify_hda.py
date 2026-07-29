@@ -41,6 +41,10 @@ def main():
     assert np.allclose(actual_uv[:2], expected_uv, atol=1e-6), (
         f"expected first vertex uv {expected_uv.tolist()}, got {actual_uv}"
     )
+    all_uvs = np.array(geo.vertexFloatAttribValues("uv")).reshape(-1, 3)
+    assert np.abs(all_uvs[:, :2]).max() > 1e-6, (
+        "every cooked vertex uv is (0, 0) — the uv attribute was never written"
+    )
 
     default_pos = np.array(geo.pointFloatAttribValues("P"))
 
