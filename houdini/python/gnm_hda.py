@@ -127,7 +127,8 @@ def read_params(model, node):
     expression_slices = group_slices(model.expression_names)
     expression_offsets = _multiparm_offsets(
         node, expression_slices, EXPRESSION_MULTIPARM_GROUPS)
-    pupils_size = expression_slices["pupils"].stop - expression_slices["pupils"].start
+    pupils_slice = expression_slices.get("pupils")
+    pupils_size = 0 if pupils_slice is None else pupils_slice.stop - pupils_slice.start
     if pupils_size != 1:
         raise RuntimeError(
             f"Expected exactly 1 pupils component, found {pupils_size}."

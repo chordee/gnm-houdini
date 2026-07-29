@@ -227,19 +227,19 @@ class GnmHdaTest(unittest.TestCase):
         self.assertIn("GNM_REPO", proc.stderr)
 
     def test_model_load_error_message_points_to_readme(self):
-        original = gnm_hda.gnm_numpy.GNM.from_local
+        import unittest.mock as mock
+        previous_model = gnm_hda._MODEL
         gnm_hda._MODEL = None
         def boom(*args, **kwargs):
             raise FileNotFoundError("gnm_head.npz missing")
-        gnm_hda.gnm_numpy.GNM.from_local = staticmethod(boom)
         try:
-            with self.assertRaises(RuntimeError) as ctx:
-                gnm_hda.get_model()
-            self.assertIn("README", str(ctx.exception))
+            with mock.patch.object(
+                    gnm_hda.gnm_numpy.GNM, "from_local", staticmethod(boom)):
+                with self.assertRaises(RuntimeError) as ctx:
+                    gnm_hda.get_model()
+                self.assertIn("README", str(ctx.exception))
         finally:
-            gnm_hda.gnm_numpy.GNM.from_local = original
-            gnm_hda._MODEL = None
-            self.__class__.model = gnm_hda.get_model()
+            gnm_hda._MODEL = previous_model
 
 
 if __name__ == "__main__":
