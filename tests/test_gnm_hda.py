@@ -76,6 +76,62 @@ class GnmHdaTest(unittest.TestCase):
         template = np.asarray(self.model.template_vertex_positions)
         self.assertTrue(np.allclose(verts, template, atol=1e-5))
 
+    def test_add_uv_attribute_matches_triangle_uvs(self):
+        import hou
+        identity = np.zeros(self.model.identity_dim)
+        verts = np.asarray(gnm_hda.generate(self.model, identity))
+        tris = np.asarray(self.model.triangles, dtype=int)
+        geo = hou.Geometry()
+        geo.createPoints(verts.tolist())
+        prims = geo.createPolygons(tris.tolist())
+
+        gnm_hda.add_uv_attribute(geo, self.model)
+
+        tri_uvs = np.asarray(self.model.triangle_uvs, dtype=float)
+        for i in (0, 1, len(prims) - 1):
+            prim = prims[i]
+            for j, vtx in enumerate(prim.vertices()):
+                u, v, w = vtx.attribValue("uv")
+                self.assertAlmostEqual(u, tri_uvs[i, j, 0], places=6)
+                self.assertAlmostEqual(v, tri_uvs[i, j, 1], places=6)
+                self.assertEqual(w, 0.0)
+
+    def test_add_uv_attribute_rejects_mismatched_triangle_count(self):
+        import hou
+
+        class FakeModel:
+            triangles = np.zeros((3, 3), dtype=int)
+            triangle_uvs = np.zeros((2, 3, 2), dtype=float)
+
+        geo = hou.Geometry()
+        geo.createPoints([(0.0, 0.0, 0.0)] * 3)
+        with self.assertRaises(ValueError):
+            gnm_hda.add_uv_attribute(geo, FakeModel())
+
+    def test_add_uv_attribute_rejects_wrong_corner_count(self):
+        import hou
+
+        class FakeModel:
+            triangles = np.zeros((3, 3), dtype=int)
+            triangle_uvs = np.zeros((3, 4, 2), dtype=float)
+
+        geo = hou.Geometry()
+        geo.createPoints([(0.0, 0.0, 0.0)] * 3)
+        with self.assertRaises(ValueError):
+            gnm_hda.add_uv_attribute(geo, FakeModel())
+
+    def test_add_uv_attribute_rejects_wrong_component_count(self):
+        import hou
+
+        class FakeModel:
+            triangles = np.zeros((3, 3), dtype=int)
+            triangle_uvs = np.zeros((3, 3, 3), dtype=float)
+
+        geo = hou.Geometry()
+        geo.createPoints([(0.0, 0.0, 0.0)] * 3)
+        with self.assertRaises(ValueError):
+            gnm_hda.add_uv_attribute(geo, FakeModel())
+
     def test_build_geometry_counts(self):
         import hou
         geo = hou.Geometry()
@@ -90,6 +146,18 @@ class GnmHdaTest(unittest.TestCase):
         pos = np.array([p.position() for p in geo.iterPoints()])
         template = np.asarray(self.model.template_vertex_positions)
         self.assertTrue(np.allclose(pos, template, atol=1e-5))
+
+    def test_build_geometry_has_uv_attribute(self):
+        import hou
+        geo = hou.Geometry()
+        gnm_hda.build_geometry(geo, FakeNode({"seed": 7, "strength": 1.0}))
+        self.assertIsNotNone(geo.findVertexAttrib("uv"))
+        prim = geo.iterPrims()[0]
+        u, v, w = prim.vertices()[0].attribValue("uv")
+        tri_uvs = np.asarray(self.model.triangle_uvs, dtype=float)
+        self.assertAlmostEqual(u, tri_uvs[0, 0, 0], places=6)
+        self.assertAlmostEqual(v, tri_uvs[0, 0, 1], places=6)
+        self.assertEqual(w, 0.0)
 
     def test_read_params_multiparm_enable_and_clamp(self):
         node = FakeNode({

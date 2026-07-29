@@ -1,5 +1,6 @@
 """Core logic for the GNM Head HDA. Callable headlessly via hython."""
 
+import hou
 import numpy as np
 
 try:
@@ -98,6 +99,21 @@ def generate(model, identity, expression=None, rotations=None, translation=None)
     return model(identity, expression, rotations, translation)
 
 
+def add_uv_attribute(geo, model):
+    tris = np.asarray(model.triangles, dtype=int)
+    tri_uvs = np.asarray(model.triangle_uvs, dtype=float)
+    expected_shape = (tris.shape[0], 3, 2)
+    if tri_uvs.shape != expected_shape:
+        raise ValueError(
+            f"model.triangle_uvs has shape {tri_uvs.shape}, expected"
+            f" {expected_shape} to correspond 1:1 with model.triangles"
+        )
+    geo.addAttrib(hou.attribType.Vertex, "uv", (0.0, 0.0, 0.0))
+    flat = np.zeros((tri_uvs.shape[0] * tri_uvs.shape[1], 3), dtype=float)
+    flat[:, :2] = tri_uvs.reshape(-1, 2)
+    geo.setVertexFloatAttribValues("uv", flat.ravel().tolist())
+
+
 def _multiparm_offsets(node, slices, parm_groups):
     offsets = {}
     for prefix, base in parm_groups.items():
@@ -174,3 +190,4 @@ def build_geometry(geo, node):
     tris = np.asarray(model.triangles, dtype=int)
     geo.createPoints(verts.tolist())
     geo.createPolygons(tris.tolist())
+    add_uv_attribute(geo, model)
