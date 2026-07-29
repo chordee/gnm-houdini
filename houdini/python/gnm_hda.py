@@ -115,19 +115,34 @@ def _multiparm_offsets(node, slices, parm_groups):
 
 
 def read_params(model, node):
+    identity_slices = group_slices(model.identity_names)
     identity_offsets = _multiparm_offsets(
-        node, group_slices(model.identity_names), IDENTITY_MULTIPARM_GROUPS)
-    eyes = {i: float(node.evalParm(f"eyes_val{i}")) for i in range(3)
+        node, identity_slices, IDENTITY_MULTIPARM_GROUPS)
+    eyes_size = identity_slices["eyes"].stop - identity_slices["eyes"].start
+    eyes = {i: float(node.evalParm(f"eyes_val{i}")) for i in range(eyes_size)
             if node.evalParm(f"eyes_val{i}")}
     if eyes:
         identity_offsets["eyes"] = eyes
 
+    expression_slices = group_slices(model.expression_names)
     expression_offsets = _multiparm_offsets(
-        node, group_slices(model.expression_names), EXPRESSION_MULTIPARM_GROUPS)
+        node, expression_slices, EXPRESSION_MULTIPARM_GROUPS)
+    pupils_size = expression_slices["pupils"].stop - expression_slices["pupils"].start
+    if pupils_size != 1:
+        raise RuntimeError(
+            f"Expected exactly 1 pupils component, found {pupils_size}."
+            " Rebuild the HDA (scripts/build_hda.py) against this model version."
+        )
     iris = float(node.evalParm("iris_val"))
     if iris:
         expression_offsets["pupils"] = {0: iris}
 
+    missing_joints = [name for name in model.joint_names if name not in JOINT_PARMS]
+    if missing_joints:
+        raise RuntimeError(
+            f"No pose parameter defined for joints: {missing_joints}. Rebuild"
+            " the HDA (scripts/build_hda.py) against this model version."
+        )
     rotations = np.deg2rad([node.evalParmTuple(JOINT_PARMS[name])
                             for name in model.joint_names])
     translation = np.asarray(node.evalParmTuple("translation"), dtype=float)

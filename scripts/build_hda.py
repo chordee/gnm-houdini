@@ -49,10 +49,11 @@ def _multiparm_block(base, label, size):
     return folder
 
 
-def _vec3(name, label):
+def _vec3(name, label, min_val, max_val):
     return hou.FloatParmTemplate(
         name, label, 3, default_value=(0.0, 0.0, 0.0),
         naming_scheme=hou.parmNamingScheme.XYZW,
+        min=min_val, max=max_val, min_is_strict=False, max_is_strict=False,
     )
 
 
@@ -91,13 +92,19 @@ def parameter_templates(model):
     ):
         expression.addParmTemplate(
             _multiparm_block(base, label, exp_sizes[prefix]))
+    if exp_sizes["pupils"] != 1:
+        raise RuntimeError(
+            f"Expected exactly 1 pupils component, found {exp_sizes['pupils']}."
+            " The fixed iris_val slider assumes a single component; update"
+            " parameter_templates for this model version."
+        )
     expression.addParmTemplate(_slider("iris_val", "Iris"))
 
     pose = hou.FolderParmTemplate("pose_folder", "Pose")
     for joint, parm in gnm_hda.JOINT_PARMS.items():
         label = joint.replace("_", " ").title() + " Rotation"
-        pose.addParmTemplate(_vec3(parm, label))
-    pose.addParmTemplate(_vec3("translation", "Translation"))
+        pose.addParmTemplate(_vec3(parm, label, -180.0, 180.0))
+    pose.addParmTemplate(_vec3("translation", "Translation", -1.0, 1.0))
 
     return (identity, expression, pose)
 

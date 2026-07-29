@@ -218,7 +218,9 @@ class GnmHdaTest(unittest.TestCase):
         for var in ("HOUDINI_PACKAGE_DIR", "GNM_HOUDINI", "GNM_REPO"):
             env.pop(var, None)  # keep the package from re-adding GNM paths
         proc = subprocess.run(
-            [sys.executable, "-c", "import gnm_hda"],
+            # -S skips site-packages so a GNM install there can't leak in and
+            # make the import unexpectedly succeed; PYTHONPATH is still honored.
+            [sys.executable, "-S", "-c", "import gnm_hda"],
             capture_output=True, text=True, env=env)
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("README", proc.stderr)
