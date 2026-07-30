@@ -9,6 +9,8 @@ add to Houdini's embedded Python.
 
 ## Setup
 
+Requires Python 3.13.
+
 ```
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt   # Windows
@@ -20,8 +22,17 @@ Set `PYTHONPATH` to your GNM clone (the directory containing `gnm/`, e.g.
 
 ## Run
 
+The port is configurable via the `GNM_SEMANTIC_PORT` environment variable
+(default `8000`) — the same `${VAR:-default}` convention used by the
+sibling `kimodo-houdini-bridge` project (`KIMODO_PORT`), so a future
+Dockerfile/compose file can reuse it unchanged:
+
 ```
-uvicorn server:app --host 0.0.0.0 --port 8000
+# bash / Docker CMD:
+uvicorn server:app --host 0.0.0.0 --port ${GNM_SEMANTIC_PORT:-8000}
+
+# PowerShell:
+uvicorn server:app --host 0.0.0.0 --port $env:GNM_SEMANTIC_PORT   # set the env var first, or omit --port for the uvicorn default
 ```
 
 ## Test
