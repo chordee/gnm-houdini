@@ -19,7 +19,7 @@ A personal research and development project that brings [GNM Head](https://githu
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
 - **`tests/test_gnm_hda.py`** — unit tests runnable under hython.
-- **`semantic_server/`** — a separate FastAPI server (plain Python, not hython) wrapping GNM's TensorFlow-based semantic sampler. Lets the HDA generate an identity from gender/ethnicity, or an expression from a named label, via HTTP; see `semantic_server/README.md`.
+- **`semantic_server/`** — a separate, [uv](https://docs.astral.sh/uv/)-managed FastAPI server (plain Python, not hython) wrapping GNM's TensorFlow-based semantic sampler. Lets the HDA generate an identity from gender/ethnicity, or an expression from a named label, via HTTP; see `semantic_server/README.md`.
 
 GNM itself is an external, read-only dependency: this repository contains no model code or data, and imports GNM from a separate clone via `PYTHONPATH`.
 
