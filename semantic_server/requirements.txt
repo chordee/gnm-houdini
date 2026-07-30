@@ -1,7 +1,0 @@
-fastapi
-uvicorn[standard]
-tensorflow
-numpy
-etils
-pytest
-httpx
