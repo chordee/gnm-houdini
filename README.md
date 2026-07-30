@@ -102,6 +102,28 @@ grouped in three tabs:
 - **Pose** — axis-angle rotations in degrees for the neck, head, and each
   eyeball, plus a global translation.
 
+### Getting started with semantic sampling
+
+1. Start the server (see `semantic_server/README.md` for setup): from
+   `semantic_server/`, `uvicorn server:app --host 0.0.0.0 --port 8000`
+   (or your own port via `GNM_SEMANTIC_PORT`).
+2. On the HDA, set `Server URL` (shared by both tabs) to match, e.g.
+   `http://localhost:8000`.
+3. Pick a `Gender`/`Ethnicity` (Identity tab) or `Expression Label`
+   (Expression tab), then press the `Sample Identity`/`Sample Expression`
+   button. This is the only point that talks to the server — it fetches
+   once and bakes the result into the node, so the server doesn't need to
+   stay running afterward for the node to keep cooking.
+4. Raise `Semantic Strength` from 0 to blend the sampled result in; it
+   sums with the random Seed/Strength base and the slider offsets, it
+   doesn't replace them.
+
+If you update `houdini/otls/gnm.gnm_head.1.0.hda` (e.g. after pulling a
+newer version of this repo), existing `GNM Head` nodes already placed in a
+scene keep using the *old* parameter definition until you right-click the
+node → **Match Current Definition** (or delete and recreate it) — the new
+tabs/parms won't appear otherwise.
+
 ## Development
 
 Rebuild the HDA (run from the repository root; needs the same environment as Installation, since the build reads group sizes from the model):
