@@ -1,10 +1,10 @@
 """FastAPI server wrapping GNM's TensorFlow-based semantic_sampler.
 
-Run with a plain Python 3.11+ venv (see requirements.txt) — never with
+Managed with uv (Python 3.13; see README.md, `uv sync`) — never with
 hython. Requires GNM on PYTHONPATH (e.g. PYTHONPATH=D:\\dev\\GNM) so
 `from gnm.shape import semantic_sampler` resolves.
 
-  uvicorn server:app --host 0.0.0.0 --port 8000
+  uv run uvicorn server:app --host 0.0.0.0 --port 8000
 """
 
 import numpy as np
@@ -40,9 +40,9 @@ def sample_identity(req: SampleIdentityRequest):
     try:
         gender = semantic_sampler.Gender(req.gender)
         ethnicity = semantic_sampler.Ethnicity(req.ethnicity)
+        rng = np.random.default_rng(req.seed)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    rng = np.random.default_rng(req.seed)
     vectors = _identity_sampler.sample_identity(gender, ethnicity, rng=rng)
     return {"identity": vectors[0].tolist()}
 
@@ -51,8 +51,8 @@ def sample_identity(req: SampleIdentityRequest):
 def sample_expression(req: SampleExpressionRequest):
     try:
         label = semantic_sampler.Expression(req.label)
+        rng = np.random.default_rng(req.seed)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    rng = np.random.default_rng(req.seed)
     vectors = _expression_sampler.sample_expression(label, rng=rng)
     return {"expression": vectors[0].tolist()}

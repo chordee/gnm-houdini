@@ -76,3 +76,15 @@ def test_sample_expression_same_seed_is_deterministic():
 def test_sample_expression_rejects_out_of_range_label():
     resp = client.post("/sample_expression", json={"label": 99, "seed": 3})
     assert resp.status_code == 400
+
+
+def test_sample_identity_rejects_negative_seed():
+    resp = client.post(
+        "/sample_identity", json={"gender": 0, "ethnicity": 1, "seed": -1}
+    )
+    assert resp.status_code == 400
+
+
+def test_sample_expression_rejects_negative_seed():
+    resp = client.post("/sample_expression", json={"label": 5, "seed": -1})
+    assert resp.status_code == 400
