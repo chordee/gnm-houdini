@@ -94,6 +94,10 @@ def parse_semantic_vector(json_str, dim):
         values = json.loads(json_str)
     except json.JSONDecodeError as exc:
         raise ValueError(f"semantic vector parm is not valid JSON: {exc}") from exc
+    if not isinstance(values, list):
+        raise ValueError(
+            f"semantic vector parm must decode to a JSON array, got {type(values).__name__}"
+        )
     if len(values) != dim:
         raise ValueError(
             f"semantic vector has {len(values)} values, expected {dim}"

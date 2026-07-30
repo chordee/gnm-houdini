@@ -273,6 +273,12 @@ class GnmHdaTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             gnm_hda.parse_semantic_vector("not json", 3)
 
+    def test_parse_semantic_vector_rejects_non_list_json(self):
+        with self.assertRaises(ValueError):
+            gnm_hda.parse_semantic_vector("5", 3)
+        with self.assertRaises(ValueError):
+            gnm_hda.parse_semantic_vector("null", 3)
+
     def test_compose_identity_offsets_stack_on_seed_base(self):
         base = gnm_hda.identity_from_seed(self.model, 7, 1.0)
         out = gnm_hda.compose_identity(self.model, 7, 1.0, {"head": {3: 1.5}, "teeth": {0: -2.0}})
