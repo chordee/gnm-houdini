@@ -38,7 +38,7 @@ GNM itself is an external, read-only dependency: this repository contains no mod
 - **Numbered sliders only** — identity/expression components are statistical
   basis coefficients with no semantic labels (this is inherent to the model
   data); sliders are numbered per group, with low numbers making the biggest
-  changes. Semantic control is planned for a future iteration ([#1](../../issues/1))
+  changes.
 - **No textures or materials** — the mesh carries UVs, but no material or texture is wired in (GNM ships one modeling reference image, not a skin texture)
 - **Semantic sampling needs a separate running server** — GNM's semantic sampler requires TensorFlow, which is not bundled into Houdini's Python; `semantic_server/` runs it separately and the HDA calls it over HTTP only when you click a "Sample" button (never during a normal cook). Single-label only — no weighted blending of multiple labels yet.
 - **External GNM clone required** — model data is not bundled; you need your own GNM checkout and two environment variables (see below)
