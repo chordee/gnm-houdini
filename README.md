@@ -49,6 +49,7 @@ GNM itself is an external, read-only dependency: this repository contains no mod
 
 - Houdini — tested with 22.0.368 (bundled Python 3.13, numpy 2.3); also verified with 21.0.729 (Python 3.11, numpy 1.26)
 - A clone of GNM: https://github.com/google/GNM
+- Optional, for semantic sampling only — [uv](https://docs.astral.sh/uv/) (Python 3.13, fetched automatically by uv); see `semantic_server/README.md`
 
 The commands below call `hython`, Houdini's bundled Python interpreter. It lives
 in Houdini's `bin/` directory — either add that directory to your `PATH` or
@@ -143,6 +144,8 @@ Run the tests:
 ```
 hython -m unittest discover -s tests -v
 ```
+
+For `semantic_server/`'s own dev/test commands (managed separately with `uv`), see `semantic_server/README.md`.
 
 ---
 
