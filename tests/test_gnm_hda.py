@@ -24,6 +24,8 @@ class FakeNode:
         "neck_rot": (0.0, 0.0, 0.0), "head_rot": (0.0, 0.0, 0.0),
         "lefteye_rot": (0.0, 0.0, 0.0), "righteye_rot": (0.0, 0.0, 0.0),
         "translation": (0.0, 0.0, 0.0),
+        "semantic_identity_json": "", "semantic_strength": 0.0,
+        "semantic_expression_json": "", "semantic_expression_strength": 0.0,
     }
 
     def __init__(self, parms=None):
@@ -193,6 +195,20 @@ class GnmHdaTest(unittest.TestCase):
             0.0)
         np.testing.assert_allclose(params["translation"], [0.1, 0.2, 0.3])
 
+    def test_read_params_includes_semantic_fields(self):
+        import json
+        node = FakeNode({
+            "semantic_identity_json": json.dumps([1.0] * self.model.identity_dim),
+            "semantic_strength": 0.5,
+        })
+        params = gnm_hda.read_params(self.model, node)
+        np.testing.assert_array_equal(
+            params["semantic_identity"], np.ones(self.model.identity_dim))
+        self.assertEqual(params["semantic_strength"], 0.5)
+        np.testing.assert_array_equal(
+            params["semantic_expression"], np.zeros(self.model.expression_dim))
+        self.assertEqual(params["semantic_expression_strength"], 0.0)
+
     def test_group_slices_synthetic(self):
         names = ["a_000", "a_001", "b_000", "ccc_000", "ccc_001", "ccc_002"]
         self.assertEqual(
@@ -270,6 +286,32 @@ class GnmHdaTest(unittest.TestCase):
         expected = np.zeros(self.model.expression_dim)
         expected[382] = 1.0
         np.testing.assert_array_equal(out, expected)
+
+    def test_compose_identity_adds_semantic_vector(self):
+        base = gnm_hda.identity_from_seed(self.model, 7, 1.0)
+        semantic = np.zeros(self.model.identity_dim)
+        semantic[10] = 2.0
+        out = gnm_hda.compose_identity(
+            self.model, 7, 1.0, {}, semantic_vector=semantic, semantic_strength=0.5
+        )
+        expected = base.copy()
+        expected[10] += 1.0  # 0.5 * 2.0
+        np.testing.assert_allclose(out, expected)
+
+    def test_compose_identity_semantic_defaults_to_noop(self):
+        base = gnm_hda.identity_from_seed(self.model, 7, 1.0)
+        out = gnm_hda.compose_identity(self.model, 7, 1.0, {})
+        np.testing.assert_array_equal(out, base)
+
+    def test_compose_expression_adds_semantic_vector(self):
+        semantic = np.zeros(self.model.expression_dim)
+        semantic[20] = 4.0
+        out = gnm_hda.compose_expression(
+            self.model, 0, 0.0, {}, semantic_vector=semantic, semantic_strength=0.25
+        )
+        expected = np.zeros(self.model.expression_dim)
+        expected[20] = 1.0  # 0.25 * 4.0
+        np.testing.assert_allclose(out, expected)
 
     def test_generate_translation_shifts_mesh(self):
         zero = np.zeros(self.model.identity_dim)
