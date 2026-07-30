@@ -16,6 +16,11 @@ EXPECTED_TOP_PARMS = {
     "lefteye_components", "righteye_components", "lowerface_components",
     "tongue_components", "iris_val", "neck_rotx", "head_rotx",
     "lefteye_rotx", "righteye_rotx", "translationx",
+    "server_url", "semantic_gender", "semantic_ethnicity", "semantic_seed",
+    "semantic_strength", "sample_identity", "semantic_identity_json",
+    "semantic_expression_label", "semantic_expression_seed",
+    "semantic_expression_strength", "sample_expression",
+    "semantic_expression_json",
 }
 
 
@@ -45,6 +50,11 @@ def main():
     assert np.abs(all_uvs[:, :2]).max() > 1e-6, (
         "every cooked vertex uv is (0, 0) — the uv attribute was never written"
     )
+
+    assert head.parm("semantic_strength").eval() == 0.0
+    assert head.parm("semantic_expression_strength").eval() == 0.0
+    assert head.parm("semantic_identity_json").eval() == ""
+    assert head.parm("semantic_expression_json").eval() == ""
 
     default_pos = np.array(geo.pointFloatAttribValues("P"))
 

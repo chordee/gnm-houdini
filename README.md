@@ -19,6 +19,7 @@ A personal research and development project that brings [GNM Head](https://githu
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
 - **`tests/test_gnm_hda.py`** — unit tests runnable under hython.
+- **`semantic_server/`** — a separate, [uv](https://docs.astral.sh/uv/)-managed FastAPI server (plain Python, not hython) wrapping GNM's TensorFlow-based semantic sampler. Lets the HDA generate an identity from gender/ethnicity, or an expression from a named label, via HTTP; see `semantic_server/README.md`.
 
 GNM itself is an external, read-only dependency: this repository contains no model code or data, and imports GNM from a separate clone via `PYTHONPATH`.
 
@@ -37,9 +38,9 @@ GNM itself is an external, read-only dependency: this repository contains no mod
 - **Numbered sliders only** — identity/expression components are statistical
   basis coefficients with no semantic labels (this is inherent to the model
   data); sliders are numbered per group, with low numbers making the biggest
-  changes. Semantic control is planned for a future iteration ([#1](../../issues/1))
+  changes.
 - **No textures or materials** — the mesh carries UVs, but no material or texture is wired in (GNM ships one modeling reference image, not a skin texture)
-- **No semantic sampling** — GNM's semantic parameter sampling requires TensorFlow and is out of scope for now
+- **Semantic sampling needs a separate running server** — GNM's semantic sampler requires TensorFlow, which is not bundled into Houdini's Python; `semantic_server/` runs it separately and the HDA calls it over HTTP only when you click a "Sample" button (never during a normal cook). Single-label only — no weighted blending of multiple labels yet.
 - **External GNM clone required** — model data is not bundled; you need your own GNM checkout and two environment variables (see below)
 
 ---
@@ -48,6 +49,7 @@ GNM itself is an external, read-only dependency: this repository contains no mod
 
 - Houdini — tested with 22.0.368 (bundled Python 3.13, numpy 2.3); also verified with 21.0.729 (Python 3.11, numpy 1.26)
 - A clone of GNM: https://github.com/google/GNM
+- Optional, for semantic sampling only — [uv](https://docs.astral.sh/uv/) (Python 3.13, fetched automatically by uv); see `semantic_server/README.md`
 
 The commands below call `hython`, Houdini's bundled Python interpreter. It lives
 in Houdini's `bin/` directory — either add that directory to your `PATH` or
@@ -88,12 +90,40 @@ grouped in three tabs:
   per-component offsets on top of the base: set a list's count to expose that
   many components (entry N always controls component N; low-numbered
   components make the biggest changes). Each entry's toggle mutes that
-  component without losing its value or animation keys.
+  component without losing its value or animation keys. `Gender`/`Ethnicity`
+  plus `Sample Identity` fetch a semantic identity from `semantic_server/`
+  (see below); `Semantic Strength` blends it in on top of the seed base,
+  same as `Strength` does for the random base — both sources and the
+  slider offsets sum together.
 - **Expression** — same pattern: `Exp Seed`/`Exp Strength` (default 0 =
   neutral) plus per-region component lists (Left/Right Eye, Lower Face,
-  Tongue) and an Iris slider.
+  Tongue) and an Iris slider. `Expression Label` plus `Sample Expression`
+  fetch a named expression (e.g. Happy, Surprise) the same way, blended in
+  via `Semantic Strength`.
 - **Pose** — axis-angle rotations in degrees for the neck, head, and each
   eyeball, plus a global translation.
+
+### Getting started with semantic sampling
+
+1. Start the server (see `semantic_server/README.md` for setup): from
+   `semantic_server/`, `uv run uvicorn server:app --host 0.0.0.0 --port 8000`
+   (or your own port via `GNM_SEMANTIC_PORT`).
+2. On the HDA, set `Server URL` (shared by both tabs) to match, e.g.
+   `http://localhost:8000`.
+3. Pick a `Gender`/`Ethnicity` (Identity tab) or `Expression Label`
+   (Expression tab), then press the `Sample Identity`/`Sample Expression`
+   button. This is the only point that talks to the server — it fetches
+   once and bakes the result into the node, so the server doesn't need to
+   stay running afterward for the node to keep cooking.
+4. Raise `Semantic Strength` from 0 to blend the sampled result in; it
+   sums with the random Seed/Strength base and the slider offsets, it
+   doesn't replace them.
+
+If you update `houdini/otls/gnm.gnm_head.1.0.hda` (e.g. after pulling a
+newer version of this repo), existing `GNM Head` nodes already placed in a
+scene keep using the *old* parameter definition until you right-click the
+node → **Match Current Definition** (or delete and recreate it) — the new
+tabs/parms won't appear otherwise.
 
 ## Development
 
@@ -114,6 +144,8 @@ Run the tests:
 ```
 hython -m unittest discover -s tests -v
 ```
+
+For `semantic_server/`'s own dev/test commands (managed separately with `uv`), see `semantic_server/README.md`.
 
 ---
 

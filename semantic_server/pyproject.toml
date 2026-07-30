@@ -1,0 +1,21 @@
+[project]
+name = "gnm-semantic-server"
+version = "0.1.0"
+description = "FastAPI server wrapping GNM's semantic_sampler"
+requires-python = ">=3.13"
+dependencies = [
+    "etils>=1.14.0",
+    "fastapi>=0.141.1",
+    "numpy>=2.5.1",
+    "tensorflow>=2.21.0",
+    "uvicorn[standard]>=0.52.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.1.1",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

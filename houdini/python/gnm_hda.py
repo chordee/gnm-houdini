@@ -1,5 +1,7 @@
 """Core logic for the GNM Head HDA. Callable headlessly via hython."""
 
+import json
+
 import hou
 import numpy as np
 
@@ -85,13 +87,35 @@ def apply_offsets(base, slices, offsets):
     return out
 
 
-def compose_identity(model, seed, strength, offsets):
+def parse_semantic_vector(json_str, dim):
+    if not json_str:
+        return np.zeros(dim)
+    try:
+        values = json.loads(json_str)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"semantic vector parm is not valid JSON: {exc}") from exc
+    if not isinstance(values, list):
+        raise ValueError(
+            f"semantic vector parm must decode to a JSON array, got {type(values).__name__}"
+        )
+    if len(values) != dim:
+        raise ValueError(
+            f"semantic vector has {len(values)} values, expected {dim}"
+        )
+    return np.asarray(values, dtype=float)
+
+
+def compose_identity(model, seed, strength, offsets, semantic_vector=None, semantic_strength=0.0):
     base = identity_from_seed(model, seed, strength)
+    if semantic_vector is not None:
+        base = base + semantic_strength * semantic_vector
     return apply_offsets(base, group_slices(model.identity_names), offsets)
 
 
-def compose_expression(model, seed, strength, offsets):
+def compose_expression(model, seed, strength, offsets, semantic_vector=None, semantic_strength=0.0):
     base = expression_from_seed(model, seed, strength)
+    if semantic_vector is not None:
+        base = base + semantic_strength * semantic_vector
     return apply_offsets(base, group_slices(model.expression_names), offsets)
 
 
@@ -164,6 +188,11 @@ def read_params(model, node):
                             for name in model.joint_names])
     translation = np.asarray(node.evalParmTuple("translation"), dtype=float)
 
+    semantic_identity = parse_semantic_vector(
+        node.evalParm("semantic_identity_json"), model.identity_dim)
+    semantic_expression = parse_semantic_vector(
+        node.evalParm("semantic_expression_json"), model.expression_dim)
+
     return {
         "seed": int(node.evalParm("seed")),
         "strength": float(node.evalParm("strength")),
@@ -173,6 +202,10 @@ def read_params(model, node):
         "expression_offsets": expression_offsets,
         "rotations": rotations,
         "translation": translation,
+        "semantic_identity": semantic_identity,
+        "semantic_strength": float(node.evalParm("semantic_strength")),
+        "semantic_expression": semantic_expression,
+        "semantic_expression_strength": float(node.evalParm("semantic_expression_strength")),
     }
 
 
@@ -180,9 +213,13 @@ def build_geometry(geo, node):
     model = get_model()
     params = read_params(model, node)
     identity = compose_identity(
-        model, params["seed"], params["strength"], params["identity_offsets"])
+        model, params["seed"], params["strength"], params["identity_offsets"],
+        semantic_vector=params["semantic_identity"],
+        semantic_strength=params["semantic_strength"])
     expression = compose_expression(
-        model, params["exp_seed"], params["exp_strength"], params["expression_offsets"])
+        model, params["exp_seed"], params["exp_strength"], params["expression_offsets"],
+        semantic_vector=params["semantic_expression"],
+        semantic_strength=params["semantic_expression_strength"])
     verts = np.asarray(
         generate(model, identity, expression,
                  params["rotations"], params["translation"]),
