@@ -238,6 +238,25 @@ class GnmHdaTest(unittest.TestCase):
         np.testing.assert_array_equal(out, base)
         self.assertIsNot(out, base)
 
+    def test_parse_semantic_vector_empty_string_is_zeros(self):
+        out = gnm_hda.parse_semantic_vector("", 5)
+        np.testing.assert_array_equal(out, np.zeros(5))
+
+    def test_parse_semantic_vector_roundtrips_real_values(self):
+        import json
+        values = [0.1, -0.2, 3.0]
+        out = gnm_hda.parse_semantic_vector(json.dumps(values), 3)
+        np.testing.assert_allclose(out, values)
+
+    def test_parse_semantic_vector_rejects_wrong_length(self):
+        import json
+        with self.assertRaises(ValueError):
+            gnm_hda.parse_semantic_vector(json.dumps([1.0, 2.0]), 3)
+
+    def test_parse_semantic_vector_rejects_malformed_json(self):
+        with self.assertRaises(ValueError):
+            gnm_hda.parse_semantic_vector("not json", 3)
+
     def test_compose_identity_offsets_stack_on_seed_base(self):
         base = gnm_hda.identity_from_seed(self.model, 7, 1.0)
         out = gnm_hda.compose_identity(self.model, 7, 1.0, {"head": {3: 1.5}, "teeth": {0: -2.0}})

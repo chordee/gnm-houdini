@@ -1,5 +1,7 @@
 """Core logic for the GNM Head HDA. Callable headlessly via hython."""
 
+import json
+
 import hou
 import numpy as np
 
@@ -83,6 +85,20 @@ def apply_offsets(base, slices, offsets):
             if 0 <= index < size:
                 out[sl.start + index] += value
     return out
+
+
+def parse_semantic_vector(json_str, dim):
+    if not json_str:
+        return np.zeros(dim)
+    try:
+        values = json.loads(json_str)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"semantic vector parm is not valid JSON: {exc}") from exc
+    if len(values) != dim:
+        raise ValueError(
+            f"semantic vector has {len(values)} values, expected {dim}"
+        )
+    return np.asarray(values, dtype=float)
 
 
 def compose_identity(model, seed, strength, offsets):
