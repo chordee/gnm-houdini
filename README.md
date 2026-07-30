@@ -105,7 +105,7 @@ grouped in three tabs:
 ### Getting started with semantic sampling
 
 1. Start the server (see `semantic_server/README.md` for setup): from
-   `semantic_server/`, `uvicorn server:app --host 0.0.0.0 --port 8000`
+   `semantic_server/`, `uv run uvicorn server:app --host 0.0.0.0 --port 8000`
    (or your own port via `GNM_SEMANTIC_PORT`).
 2. On the HDA, set `Server URL` (shared by both tabs) to match, e.g.
    `http://localhost:8000`.
