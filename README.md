@@ -19,6 +19,7 @@ A personal research and development project that brings [GNM Head](https://githu
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
 - **`tests/test_gnm_hda.py`** — unit tests runnable under hython.
+- **`semantic_server/`** — a separate FastAPI server (plain Python, not hython) wrapping GNM's TensorFlow-based semantic sampler. Lets the HDA generate an identity from gender/ethnicity, or an expression from a named label, via HTTP; see `semantic_server/README.md`.
 
 GNM itself is an external, read-only dependency: this repository contains no model code or data, and imports GNM from a separate clone via `PYTHONPATH`.
 
@@ -39,7 +40,7 @@ GNM itself is an external, read-only dependency: this repository contains no mod
   data); sliders are numbered per group, with low numbers making the biggest
   changes. Semantic control is planned for a future iteration ([#1](../../issues/1))
 - **No textures or materials** — the mesh carries UVs, but no material or texture is wired in (GNM ships one modeling reference image, not a skin texture)
-- **No semantic sampling** — GNM's semantic parameter sampling requires TensorFlow and is out of scope for now
+- **Semantic sampling needs a separate running server** — GNM's semantic sampler requires TensorFlow, which is not bundled into Houdini's Python; `semantic_server/` runs it separately and the HDA calls it over HTTP only when you click a "Sample" button (never during a normal cook). Single-label only — no weighted blending of multiple labels yet.
 - **External GNM clone required** — model data is not bundled; you need your own GNM checkout and two environment variables (see below)
 
 ---
@@ -88,10 +89,16 @@ grouped in three tabs:
   per-component offsets on top of the base: set a list's count to expose that
   many components (entry N always controls component N; low-numbered
   components make the biggest changes). Each entry's toggle mutes that
-  component without losing its value or animation keys.
+  component without losing its value or animation keys. `Gender`/`Ethnicity`
+  plus `Sample Identity` fetch a semantic identity from `semantic_server/`
+  (see below); `Semantic Strength` blends it in on top of the seed base,
+  same as `Strength` does for the random base — both sources and the
+  slider offsets sum together.
 - **Expression** — same pattern: `Exp Seed`/`Exp Strength` (default 0 =
   neutral) plus per-region component lists (Left/Right Eye, Lower Face,
-  Tongue) and an Iris slider.
+  Tongue) and an Iris slider. `Expression Label` plus `Sample Expression`
+  fetch a named expression (e.g. Happy, Surprise) the same way, blended in
+  via `Semantic Strength`.
 - **Pose** — axis-angle rotations in degrees for the neck, head, and each
   eyeball, plus a global translation.
 
