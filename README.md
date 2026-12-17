@@ -37,7 +37,8 @@ GNM itself is an external, read-only dependency: this repository contains no mod
 - **Numbered sliders** — identity/expression components are statistical
   basis coefficients with no semantic labels (this is inherent to the model
   data); sliders are numbered per group, with low numbers making the biggest
-  changes.
+  changes. The exception is Tongue component 0 (`tongue_mean` in GNM), which is
+  the tongue's average offset. Components 1 to 31 are the numbered ones.
 - **No textures or materials** — the mesh carries UVs, but no material or texture is wired in (GNM ships one modeling reference image, not a skin texture)
 - **One semantic label at a time** — no weighted blending of multiple labels yet.
 - **External GNM clone required** — neither GNM's code nor its model data is bundled; you need your own GNM checkout, two environment variables, and network access for the first model download (see below)
@@ -47,7 +48,7 @@ GNM itself is an external, read-only dependency: this repository contains no mod
 ## Requirements
 
 - Houdini 22 — tested with 22.0.429 (bundled Python 3.13, numpy 2.3). Houdini 21 does not work: GNM needs Python 3.12 or newer, and Houdini 21 bundles 3.11.
-- A clone of GNM: https://github.com/google/GNM — tested with commit `d696aaa` (2026-12-16). Clones older than 2026-12-14 do not work, because their semantic sampler requires TensorFlow.
+- A clone of GNM: https://github.com/google/GNM — tested with commit `d696aaa` (2026-12-16). The oldest commit that works with the semantic sampler is `cc75869` (2026-12-14).
 
 The commands below call `hython`, Houdini's bundled Python interpreter. It lives
 in Houdini's `bin/` directory — either add that directory to your `PATH` or
@@ -148,10 +149,29 @@ The head used to be triangles, with the UVs of all parts stacked in one 0–1
 tile. The points and their order are the same, but primitive numbers are not,
 so check primitive groups downstream. To get the old layout back:
 
-- For triangles, add a Divide SOP. It splits 15 of the quads along the other
-  diagonal.
 - For stacked UVs, run `v@uv.x = frac(v@uv.x);` in an Attribute Wrangle set to
   run over vertices.
+- For the same triangles, run this in an Attribute Wrangle set to run over
+  primitives:
+
+  ```c
+  int v[] = primvertices(0, @primnum);
+  for (int k = 1; k < 3; k++) {
+      int tri = addprim(0, "poly");
+      int corners[] = array(0, k, k + 1);
+      foreach (int i; corners) {
+          vector uv = vertex(0, "uv", v[i]);
+          int vtx = addvertex(0, tri, vertexpoint(0, v[i]));
+          setvertexattrib(0, "uv", -1, vtx, uv);
+      }
+  }
+  removeprim(0, @primnum, 0);
+  ```
+
+  Do not use a Divide SOP if the topology must stay fixed. It picks each
+  diagonal from the shape of the face, so triangles can change during an
+  animation.
+
 
 Houdini also warns that it skipped `server_url`, `sample_identity`,
 `semantic_identity_json`, `sample_expression`, and `semantic_expression_json`

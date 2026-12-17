@@ -12,7 +12,7 @@ except ImportError as exc:
     raise ImportError(
         "Cannot import GNM. Check that the GNM_REPO and GNM_HOUDINI environment"
         " variables point at your GNM clone and this repository, that the clone"
-        " is from 2026-12-14 or later, and that the pure-Python deps are installed"
+        " is at commit cc75869 or later, and that the pure-Python deps are installed"
         " into deps/ (see README, Installation)."
     ) from exc
 
