@@ -183,10 +183,12 @@ class GnmHdaTest(unittest.TestCase):
         gnm_hda.build_geometry(first, FakeNode({"seed": 1}))
         before = first.pointFloatAttribValues("P")
         gnm_hda.build_geometry(second, FakeNode({"seed": 2}))
+        other = second.pointFloatAttribValues("P")
+        self.assertEqual(len(other), len(before))
+        self.assertNotEqual(other, before)
         second.deletePrims(second.prims()[:100])
         gnm_hda.build_geometry(again, FakeNode({"seed": 1}))
         self.assertEqual(first.pointFloatAttribValues("P"), before)
-        self.assertNotEqual(second.pointFloatAttribValues("P"), before)
         self.assertEqual(again.pointFloatAttribValues("P"), before)
         self.assertEqual(len(again.iterPrims()), 17662)
 
