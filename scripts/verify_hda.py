@@ -16,11 +16,9 @@ EXPECTED_TOP_PARMS = {
     "lefteye_components", "righteye_components", "lowerface_components",
     "tongue_components", "iris_val", "neck_rotx", "head_rotx",
     "lefteye_rotx", "righteye_rotx", "translationx",
-    "server_url", "semantic_gender", "semantic_ethnicity", "semantic_seed",
-    "semantic_strength", "sample_identity", "semantic_identity_json",
-    "semantic_expression_label", "semantic_expression_seed",
-    "semantic_expression_strength", "sample_expression",
-    "semantic_expression_json",
+    "semantic_gender", "semantic_ethnicity", "semantic_seed",
+    "semantic_strength", "semantic_expression_label",
+    "semantic_expression_seed", "semantic_expression_strength",
 }
 
 
@@ -53,8 +51,6 @@ def main():
 
     assert head.parm("semantic_strength").eval() == 0.0
     assert head.parm("semantic_expression_strength").eval() == 0.0
-    assert head.parm("semantic_identity_json").eval() == ""
-    assert head.parm("semantic_expression_json").eval() == ""
 
     default_pos = np.array(geo.pointFloatAttribValues("P"))
 
@@ -76,6 +72,21 @@ def main():
     moved_pos = np.array(head.geometry().pointFloatAttribValues("P")).reshape(-1, 3)
     delta = moved_pos - default_pos.reshape(-1, 3)
     assert np.allclose(delta, [0.25, 0.0, 0.0], atol=1e-5), "translation mismatch"
+
+    head.parmTuple("translation").set((0.0, 0.0, 0.0))
+    for strength, menu in (
+        ("semantic_strength", "semantic_gender"),
+        ("semantic_strength", "semantic_ethnicity"),
+        ("semantic_expression_strength", "semantic_expression_label"),
+    ):
+        head.parm(strength).set(1.0)
+        positions = []
+        for item in (0, 1):
+            head.parm(menu).set(item)
+            positions.append(np.array(head.geometry().pointFloatAttribValues("P")))
+        assert np.abs(positions[0] - default_pos).max() > 1e-4, f"{strength} had no effect"
+        assert np.abs(positions[1] - positions[0]).max() > 1e-4, f"{menu} had no effect"
+        head.parm(strength).set(0.0)
 
     print("verify_hda: all checks passed")
 

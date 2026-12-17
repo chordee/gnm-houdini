@@ -24,8 +24,10 @@ class FakeNode:
         "neck_rot": (0.0, 0.0, 0.0), "head_rot": (0.0, 0.0, 0.0),
         "lefteye_rot": (0.0, 0.0, 0.0), "righteye_rot": (0.0, 0.0, 0.0),
         "translation": (0.0, 0.0, 0.0),
-        "semantic_identity_json": "", "semantic_strength": 0.0,
-        "semantic_expression_json": "", "semantic_expression_strength": 0.0,
+        "semantic_gender": 0, "semantic_ethnicity": 0, "semantic_seed": 0,
+        "semantic_strength": 0.0,
+        "semantic_expression_label": 0, "semantic_expression_seed": 0,
+        "semantic_expression_strength": 0.0,
     }
 
     def __init__(self, parms=None):
@@ -209,19 +211,38 @@ class GnmHdaTest(unittest.TestCase):
             0.0)
         np.testing.assert_allclose(params["translation"], [0.1, 0.2, 0.3])
 
-    def test_read_params_includes_semantic_fields(self):
-        import json
-        node = FakeNode({
-            "semantic_identity_json": json.dumps([1.0] * self.model.identity_dim),
-            "semantic_strength": 0.5,
-        })
-        params = gnm_hda.read_params(self.model, node)
-        np.testing.assert_array_equal(
-            params["semantic_identity"], np.ones(self.model.identity_dim))
-        self.assertEqual(params["semantic_strength"], 0.5)
-        np.testing.assert_array_equal(
-            params["semantic_expression"], np.zeros(self.model.expression_dim))
-        self.assertEqual(params["semantic_expression_strength"], 0.0)
+    def _positions(self, **parms):
+        import hou
+        geo = hou.Geometry()
+        gnm_hda.build_geometry(geo, FakeNode({"strength": 0.0, **parms}))
+        return np.array(geo.pointFloatAttribValues("P"))
+
+    def test_semantic_identity_follows_its_parms(self):
+        neutral = self._positions()
+        base = {"semantic_strength": 1.0, "semantic_seed": 7}
+        sampled = self._positions(**base)
+        self.assertGreater(np.abs(sampled - neutral).max(), 1e-4)
+        np.testing.assert_array_equal(sampled, self._positions(**base))
+        for change in ({"semantic_gender": 1}, {"semantic_ethnicity": 2},
+                       {"semantic_seed": 8}, {"semantic_seed": -7}):
+            changed = self._positions(**{**base, **change})
+            self.assertGreater(np.abs(changed - sampled).max(), 1e-4, change)
+
+    def test_semantic_expression_follows_its_parms(self):
+        neutral = self._positions()
+        base = {"semantic_expression_strength": 1.0, "semantic_expression_seed": 3}
+        sampled = self._positions(**base)
+        self.assertGreater(np.abs(sampled - neutral).max(), 1e-4)
+        np.testing.assert_array_equal(sampled, self._positions(**base))
+        for change in ({"semantic_expression_label": 5},
+                       {"semantic_expression_seed": 4}, {"semantic_expression_seed": -3}):
+            changed = self._positions(**{**base, **change})
+            self.assertGreater(np.abs(changed - sampled).max(), 1e-4, change)
+
+    def test_semantic_parms_do_nothing_at_zero_strength(self):
+        np.testing.assert_array_equal(self._positions(), self._positions(
+            semantic_gender=1, semantic_seed=9,
+            semantic_expression_label=5, semantic_expression_seed=9))
 
     def test_group_slices_synthetic(self):
         names = ["a_000", "a_001", "b_000", "ccc_000", "ccc_001", "ccc_002"]
@@ -267,31 +288,6 @@ class GnmHdaTest(unittest.TestCase):
         out = gnm_hda.apply_offsets(base, slices, {"a": {5: 9.0}, "nope": {0: 9.0}})
         np.testing.assert_array_equal(out, base)
         self.assertIsNot(out, base)
-
-    def test_parse_semantic_vector_empty_string_is_zeros(self):
-        out = gnm_hda.parse_semantic_vector("", 5)
-        np.testing.assert_array_equal(out, np.zeros(5))
-
-    def test_parse_semantic_vector_roundtrips_real_values(self):
-        import json
-        values = [0.1, -0.2, 3.0]
-        out = gnm_hda.parse_semantic_vector(json.dumps(values), 3)
-        np.testing.assert_allclose(out, values)
-
-    def test_parse_semantic_vector_rejects_wrong_length(self):
-        import json
-        with self.assertRaises(ValueError):
-            gnm_hda.parse_semantic_vector(json.dumps([1.0, 2.0]), 3)
-
-    def test_parse_semantic_vector_rejects_malformed_json(self):
-        with self.assertRaises(ValueError):
-            gnm_hda.parse_semantic_vector("not json", 3)
-
-    def test_parse_semantic_vector_rejects_non_list_json(self):
-        with self.assertRaises(ValueError):
-            gnm_hda.parse_semantic_vector("5", 3)
-        with self.assertRaises(ValueError):
-            gnm_hda.parse_semantic_vector("null", 3)
 
     def test_compose_identity_offsets_stack_on_seed_base(self):
         base = gnm_hda.identity_from_seed(self.model, 7, 1.0)

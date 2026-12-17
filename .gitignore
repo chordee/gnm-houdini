@@ -11,5 +11,3 @@ __pycache__/
 
 # Superpowers workflow artifacts (specs/plans)
 /docs/superpowers/
-
-/semantic_server/.venv/

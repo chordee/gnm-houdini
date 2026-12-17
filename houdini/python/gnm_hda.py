@@ -1,12 +1,13 @@
 """Core logic for the GNM Head HDA. Callable headlessly via hython."""
 
-import json
+import functools
 
 import hou
 import numpy as np
 
 try:
     from gnm.shape import gnm_numpy
+    from gnm.shape import semantic_sampler
 except ImportError as exc:
     raise ImportError(
         "Cannot import GNM. Check that the GNM_REPO and GNM_HOUDINI environment"
@@ -83,6 +84,21 @@ def expression_from_seed(model, seed, strength):
     return rng.normal(size=model.expression_dim) * strength
 
 
+@functools.cache
+def _sampler(sampler_class):
+    return sampler_class.from_local(gnm_numpy.GNMMajorVersion.V3)
+
+
+def semantic_identity(gender, ethnicity, seed):
+    sampler = _sampler(semantic_sampler.IdentitySampler)
+    return sampler.sample_identity(gender, ethnicity, rng=_rng(seed))[0]
+
+
+def semantic_expression(label, seed):
+    sampler = _sampler(semantic_sampler.ExpressionSampler)
+    return sampler.sample_expression(label, rng=_rng(seed))[0]
+
+
 def apply_offsets(base, slices, offsets):
     out = np.array(base, dtype=float)
     for group, entries in offsets.items():
@@ -94,24 +110,6 @@ def apply_offsets(base, slices, offsets):
             if 0 <= index < size:
                 out[sl.start + index] += value
     return out
-
-
-def parse_semantic_vector(json_str, dim):
-    if not json_str:
-        return np.zeros(dim)
-    try:
-        values = json.loads(json_str)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"semantic vector parm is not valid JSON: {exc}") from exc
-    if not isinstance(values, list):
-        raise ValueError(
-            f"semantic vector parm must decode to a JSON array, got {type(values).__name__}"
-        )
-    if len(values) != dim:
-        raise ValueError(
-            f"semantic vector has {len(values)} values, expected {dim}"
-        )
-    return np.asarray(values, dtype=float)
 
 
 def compose_identity(model, seed, strength, offsets, semantic_vector=None, semantic_strength=0.0):
@@ -129,7 +127,9 @@ def compose_expression(model, seed, strength, offsets, semantic_vector=None, sem
 
 
 def generate(model, identity, expression=None, rotations=None, translation=None):
-    return model(identity, expression, rotations, translation)
+    # GNM's bases are float32. Float64 inputs make numpy convert them every call.
+    return model(*(None if p is None else np.asarray(p, dtype=np.float32)
+                   for p in (identity, expression, rotations, translation)))
 
 
 def add_uv_attribute(geo, model):
@@ -197,10 +197,18 @@ def read_params(model, node):
                             for name in model.joint_names])
     translation = np.asarray(node.evalParmTuple("translation"), dtype=float)
 
-    semantic_identity = parse_semantic_vector(
-        node.evalParm("semantic_identity_json"), model.identity_dim)
-    semantic_expression = parse_semantic_vector(
-        node.evalParm("semantic_expression_json"), model.expression_dim)
+    identity_vector = None
+    semantic_strength = float(node.evalParm("semantic_strength"))
+    if semantic_strength:
+        identity_vector = semantic_identity(
+            node.evalParm("semantic_gender"), node.evalParm("semantic_ethnicity"),
+            int(node.evalParm("semantic_seed")))
+    expression_vector = None
+    semantic_expression_strength = float(node.evalParm("semantic_expression_strength"))
+    if semantic_expression_strength:
+        expression_vector = semantic_expression(
+            node.evalParm("semantic_expression_label"),
+            int(node.evalParm("semantic_expression_seed")))
 
     return {
         "seed": int(node.evalParm("seed")),
@@ -211,10 +219,10 @@ def read_params(model, node):
         "expression_offsets": expression_offsets,
         "rotations": rotations,
         "translation": translation,
-        "semantic_identity": semantic_identity,
-        "semantic_strength": float(node.evalParm("semantic_strength")),
-        "semantic_expression": semantic_expression,
-        "semantic_expression_strength": float(node.evalParm("semantic_expression_strength")),
+        "semantic_identity": identity_vector,
+        "semantic_strength": semantic_strength,
+        "semantic_expression": expression_vector,
+        "semantic_expression_strength": semantic_expression_strength,
     }
 
 
