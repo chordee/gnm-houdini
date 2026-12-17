@@ -15,7 +15,7 @@ A personal research and development project that brings [GNM Head](https://githu
 ## What this project does
 
 - **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 17,662 quads) from the GNM Head model, with full parameter control over identity, expression, and pose, semantic sampling by gender, ethnicity, or named expression (see Usage), and seam-correct per-corner UVs in a UDIM layout (a `uv` vertex attribute, see UV layout) ready for texturing.
-- **`houdini/python/gnm_hda.py`** — core logic: cached model load, seed-to-identity mapping, semantic sampling, mesh generation, geometry write. Uses Houdini's bundled numpy; no TensorFlow on the generation path. A single cook takes about 0.1 seconds.
+- **`houdini/python/gnm_hda.py`** — core logic: cached model load, seed-to-identity mapping, semantic sampling, mesh generation, geometry write. Uses Houdini's bundled numpy; no TensorFlow on the generation path. A single cook takes on the order of tens of milliseconds.
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
 - **`tests/test_gnm_hda.py`** — unit tests runnable under hython.
