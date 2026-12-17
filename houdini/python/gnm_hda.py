@@ -11,8 +11,9 @@ try:
 except ImportError as exc:
     raise ImportError(
         "Cannot import GNM. Check that the GNM_REPO and GNM_HOUDINI environment"
-        " variables point at your GNM clone and this repository, and that the"
-        " pure-Python deps are installed into deps/ (see README, Installation)."
+        " variables point at your GNM clone and this repository, that the clone"
+        " is at commit cc75869 or later, and that the pure-Python deps are installed"
+        " into deps/ (see README, Installation)."
     ) from exc
 
 _MODEL = None
@@ -146,6 +147,17 @@ def add_uv_attribute(geo, model):
     geo.setVertexFloatAttribValues("uv", flat.ravel().tolist())
 
 
+@functools.cache
+def _template_geometry():
+    model = get_model()
+    geo = hou.Geometry()
+    quads = np.asarray(model.quads, dtype=int)[:, CORNER_ORDER]
+    geo.createPoints(np.asarray(model.template_vertex_positions).tolist())
+    geo.createPolygons(quads.tolist())
+    add_uv_attribute(geo, model)
+    return geo
+
+
 def _multiparm_offsets(node, slices, parm_groups):
     offsets = {}
     for prefix, base in parm_groups.items():
@@ -236,11 +248,9 @@ def build_geometry(geo, node):
         model, params["exp_seed"], params["exp_strength"], params["expression_offsets"],
         semantic_vector=params["semantic_expression"],
         semantic_strength=params["semantic_expression_strength"])
-    verts = np.asarray(
+    verts = np.ascontiguousarray(
         generate(model, identity, expression,
                  params["rotations"], params["translation"]),
-        dtype=float)
-    quads = np.asarray(model.quads, dtype=int)[:, CORNER_ORDER]
-    geo.createPoints(verts.tolist())
-    geo.createPolygons(quads.tolist())
-    add_uv_attribute(geo, model)
+        dtype=np.float32)
+    geo.copy(_template_geometry())
+    geo.setPointFloatAttribValuesFromString("P", verts)
