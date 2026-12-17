@@ -92,16 +92,35 @@ class GnmHdaTest(unittest.TestCase):
         geo = hou.Geometry()
         gnm_hda.build_geometry(geo, FakeNode({"strength": 0.0}))
         prims = geo.prims()
-        tris = np.asarray(self.model.triangles)
-        tri_uvs = np.asarray(self.model.triangle_uvs, dtype=float)
+        quads = np.asarray(self.model.quads)
+        quad_uvs = np.asarray(self.model.quad_uvs_udim, dtype=float)
         for i in (0, 1, len(prims) - 1):
-            expected = dict(zip(tris[i].tolist(), tri_uvs[i].tolist()))
+            expected = dict(zip(quads[i].tolist(), quad_uvs[i].tolist()))
             actual = {vtx.point().number(): vtx.attribValue("uv")
                       for vtx in prims[i].vertices()}
             self.assertEqual(actual.keys(), expected.keys())
             for point, (u, v, w) in actual.items():
                 np.testing.assert_allclose((u, v), expected[point], atol=1e-6)
                 self.assertEqual(w, 0.0)
+
+    def test_build_geometry_puts_each_part_in_its_own_udim_tile(self):
+        import hou
+        geo = hou.Geometry()
+        gnm_hda.build_geometry(geo, FakeNode({"strength": 0.0}))
+        uvs = np.array(geo.vertexFloatAttribValues("uv")).reshape(-1, 4, 3)
+        tiles = 1001 + np.floor(uvs[:, :, 0]).astype(int)
+        points = np.array([[v.point().number() for v in prim.vertices()]
+                           for prim in geo.prims()])
+        self.assertEqual(set(uvs[:, :, 1].astype(int).ravel()), {0})
+        for groups, expected in (
+            (("skin",), {1001}),
+            (("left_eye",), {1002, 1003}),
+            (("right_eye",), {1004, 1005}),
+            (("upper_teeth_and_gums", "lower_teeth_and_gums"), {1006}),
+            (("tongue",), {1007}),
+        ):
+            in_part = self.model.vertex_group_mask(*groups)[points].all(axis=1)
+            self.assertEqual(set(tiles[in_part].ravel()), expected, groups)
 
     def test_build_geometry_normals_point_outward(self):
         import hou
@@ -114,12 +133,12 @@ class GnmHdaTest(unittest.TestCase):
             for prim in point.prims():
                 self.assertGreater(prim.normal()[axis], 0.0, name)
 
-    def test_add_uv_attribute_rejects_mismatched_triangle_count(self):
+    def test_add_uv_attribute_rejects_mismatched_quad_count(self):
         import hou
 
         class FakeModel:
-            triangles = np.zeros((3, 3), dtype=int)
-            triangle_uvs = np.zeros((2, 3, 2), dtype=float)
+            quads = np.zeros((3, 4), dtype=int)
+            quad_uvs_udim = np.zeros((2, 4, 2), dtype=float)
 
         geo = hou.Geometry()
         geo.createPoints([(0.0, 0.0, 0.0)] * 3)
@@ -130,8 +149,8 @@ class GnmHdaTest(unittest.TestCase):
         import hou
 
         class FakeModel:
-            triangles = np.zeros((3, 3), dtype=int)
-            triangle_uvs = np.zeros((3, 4, 2), dtype=float)
+            quads = np.zeros((3, 4), dtype=int)
+            quad_uvs_udim = np.zeros((3, 3, 2), dtype=float)
 
         geo = hou.Geometry()
         geo.createPoints([(0.0, 0.0, 0.0)] * 3)
@@ -142,8 +161,8 @@ class GnmHdaTest(unittest.TestCase):
         import hou
 
         class FakeModel:
-            triangles = np.zeros((3, 3), dtype=int)
-            triangle_uvs = np.zeros((3, 3, 3), dtype=float)
+            quads = np.zeros((3, 4), dtype=int)
+            quad_uvs_udim = np.zeros((3, 4, 3), dtype=float)
 
         geo = hou.Geometry()
         geo.createPoints([(0.0, 0.0, 0.0)] * 3)
@@ -155,7 +174,8 @@ class GnmHdaTest(unittest.TestCase):
         geo = hou.Geometry()
         gnm_hda.build_geometry(geo, FakeNode({"seed": 7, "strength": 1.0}))
         self.assertEqual(len(geo.iterPoints()), 17821)
-        self.assertEqual(len(geo.iterPrims()), 35324)
+        self.assertEqual(len(geo.iterPrims()), 17662)
+        self.assertEqual({prim.numVertices() for prim in geo.iterPrims()}, {4})
 
     def test_build_geometry_strength_zero_is_template(self):
         import hou
@@ -172,9 +192,9 @@ class GnmHdaTest(unittest.TestCase):
         self.assertIsNotNone(geo.findVertexAttrib("uv"))
         prim = geo.iterPrims()[0]
         u, v, w = prim.vertices()[0].attribValue("uv")
-        tri_uvs = np.asarray(self.model.triangle_uvs, dtype=float)
-        self.assertAlmostEqual(u, tri_uvs[0, 0, 0], places=6)
-        self.assertAlmostEqual(v, tri_uvs[0, 0, 1], places=6)
+        quad_uvs = np.asarray(self.model.quad_uvs_udim, dtype=float)
+        self.assertAlmostEqual(u, quad_uvs[0, 0, 0], places=6)
+        self.assertAlmostEqual(v, quad_uvs[0, 0, 1], places=6)
         self.assertEqual(w, 0.0)
 
     def test_read_params_multiparm_enable_and_clamp(self):

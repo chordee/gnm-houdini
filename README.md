@@ -14,7 +14,7 @@ A personal research and development project that brings [GNM Head](https://githu
 
 ## What this project does
 
-- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 35,324 triangles) from the GNM Head model, with full parameter control over identity, expression, and pose, semantic sampling by gender, ethnicity, or named expression (see Usage), and seam-correct per-corner UVs (a `uv` vertex attribute) ready for texturing.
+- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 17,662 quads) from the GNM Head model, with full parameter control over identity, expression, and pose, semantic sampling by gender, ethnicity, or named expression (see Usage), and seam-correct per-corner UVs in a UDIM layout (a `uv` vertex attribute, see UV layout) ready for texturing.
 - **`houdini/python/gnm_hda.py`** — core logic: cached model load, seed-to-identity mapping, semantic sampling, mesh generation, geometry write. Uses Houdini's bundled numpy; no TensorFlow on the generation path. A single cook takes about 0.1 seconds.
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
@@ -125,11 +125,38 @@ grouped in three tabs:
 
 The node samples on every cook, so you can animate all of these parameters.
 
+### UV layout
+
+Each part of the head has its own UDIM tile:
+
+| Tile | Part |
+| :--- | :--- |
+| 1001 | Skin |
+| 1002 | Left eye interior: sclera, iris, and pupil |
+| 1003 | Left eye exterior: cornea |
+| 1004 | Right eye interior |
+| 1005 | Right eye exterior |
+| 1006 | Upper and lower teeth and gums |
+| 1007 | Tongue |
+
+Name the textures by tile, such as `face.1001.png`, and load them as
+`face.<UDIM>.png`.
+
 ### Opening scenes from earlier versions
 
-Houdini warns that it skipped `server_url`, `sample_identity`,
-`semantic_identity_json`, `sample_expression`, and `semantic_expression_json`.
-These parameters no longer exist. The node now samples from its current
+The head used to be triangles, with the UVs of all parts stacked in one 0–1
+tile. The points and their order are the same, but primitive numbers are not,
+so check primitive groups downstream. To get the old layout back:
+
+- For triangles, add a Divide SOP. It splits 15 of the quads along the other
+  diagonal.
+- For stacked UVs, run `v@uv.x = frac(v@uv.x);` in an Attribute Wrangle set to
+  run over vertices.
+
+Houdini also warns that it skipped `server_url`, `sample_identity`,
+`semantic_identity_json`, `sample_expression`, and `semantic_expression_json`
+in scenes from the version that had Sample buttons. These parameters no
+longer exist. The node now samples from its current
 labels and seeds whenever `Semantic Strength` is not 0. A face therefore
 changes only if you edited those parameters after you last pressed a Sample
 button, or if you raised `Semantic Strength` without ever pressing one.
@@ -158,6 +185,6 @@ hython -m unittest discover -s tests -v
 
 ## License
 
-This project (HDA, Python module, scripts) is released for personal and research use with no restrictions.
+This project (HDA, Python module, scripts) is released under the [MIT License](LICENSE).
 
 GNM is subject to its own license — Apache License 2.0, permissive for both non-commercial and commercial use; see the [GNM repository](https://github.com/google/GNM) for details. This repository does not redistribute any GNM code, model data, or weights.

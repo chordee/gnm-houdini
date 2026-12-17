@@ -31,9 +31,9 @@ JOINT_PARMS = {
     "right_eye": "righteye_rot",
 }
 
-# GNM winds triangles counter-clockwise; Houdini's front faces are clockwise.
+# GNM winds quads counter-clockwise; Houdini's front faces are clockwise.
 # Polygons and UVs must share this order or UVs land on the wrong corners.
-CORNER_ORDER = [0, 2, 1]
+CORNER_ORDER = [0, 3, 2, 1]
 
 
 def get_model():
@@ -133,17 +133,16 @@ def generate(model, identity, expression=None, rotations=None, translation=None)
 
 
 def add_uv_attribute(geo, model):
-    tris = np.asarray(model.triangles, dtype=int)
-    tri_uvs = np.asarray(model.triangle_uvs, dtype=float)
-    expected_shape = (tris.shape[0], 3, 2)
-    if tri_uvs.shape != expected_shape:
+    quad_uvs = np.asarray(model.quad_uvs_udim, dtype=float)
+    expected_shape = (len(model.quads), 4, 2)
+    if quad_uvs.shape != expected_shape:
         raise ValueError(
-            f"model.triangle_uvs has shape {tri_uvs.shape}, expected"
-            f" {expected_shape} to correspond 1:1 with model.triangles"
+            f"model.quad_uvs_udim has shape {quad_uvs.shape}, expected"
+            f" {expected_shape} to correspond 1:1 with model.quads"
         )
     geo.addAttrib(hou.attribType.Vertex, "uv", (0.0, 0.0, 0.0))
-    flat = np.zeros((tri_uvs.shape[0] * tri_uvs.shape[1], 3), dtype=float)
-    flat[:, :2] = tri_uvs[:, CORNER_ORDER].reshape(-1, 2)
+    flat = np.zeros((quad_uvs.shape[0] * quad_uvs.shape[1], 3), dtype=float)
+    flat[:, :2] = quad_uvs[:, CORNER_ORDER].reshape(-1, 2)
     geo.setVertexFloatAttribValues("uv", flat.ravel().tolist())
 
 
@@ -241,7 +240,7 @@ def build_geometry(geo, node):
         generate(model, identity, expression,
                  params["rotations"], params["translation"]),
         dtype=float)
-    tris = np.asarray(model.triangles, dtype=int)[:, CORNER_ORDER]
+    quads = np.asarray(model.quads, dtype=int)[:, CORNER_ORDER]
     geo.createPoints(verts.tolist())
-    geo.createPolygons(tris.tolist())
+    geo.createPolygons(quads.tolist())
     add_uv_attribute(geo, model)
