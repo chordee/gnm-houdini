@@ -30,20 +30,24 @@ JOINT_PARMS = {
     "right_eye": "righteye_rot",
 }
 
+# GNM winds triangles counter-clockwise; Houdini's front faces are clockwise.
+# Polygons and UVs must share this order or UVs land on the wrong corners.
+CORNER_ORDER = [0, 2, 1]
+
 
 def get_model():
     global _MODEL
     if _MODEL is None:
         try:
-            _MODEL = gnm_numpy.GNM.from_local(
+            _MODEL = gnm_numpy.GNM.from_remote(
                 version=gnm_numpy.GNMMajorVersion.V3,
                 variant=gnm_numpy.GNMVariant.HEAD,
             )
         except Exception as exc:
             raise RuntimeError(
-                "Failed to load the GNM Head model data from the GNM clone at"
-                " GNM_REPO. Check the clone is complete and matches the"
-                " supported version (see README, Installation)."
+                "Failed to load the GNM Head model data. GNM downloads it on first"
+                " use, so check network access and that the GNM clone at GNM_REPO"
+                " is up to date (see README, Installation)."
             ) from exc
     return _MODEL
 
@@ -64,13 +68,18 @@ def group_slices(names):
     return slices
 
 
+def _rng(seed):
+    # default_rng rejects negatives; wrapping leaves non-negative seeds unchanged.
+    return np.random.default_rng(seed % 2**64)
+
+
 def identity_from_seed(model, seed, strength):
-    rng = np.random.default_rng(seed)
+    rng = _rng(seed)
     return rng.normal(size=model.identity_dim) * strength
 
 
 def expression_from_seed(model, seed, strength):
-    rng = np.random.default_rng(seed)
+    rng = _rng(seed)
     return rng.normal(size=model.expression_dim) * strength
 
 
@@ -134,7 +143,7 @@ def add_uv_attribute(geo, model):
         )
     geo.addAttrib(hou.attribType.Vertex, "uv", (0.0, 0.0, 0.0))
     flat = np.zeros((tri_uvs.shape[0] * tri_uvs.shape[1], 3), dtype=float)
-    flat[:, :2] = tri_uvs.reshape(-1, 2)
+    flat[:, :2] = tri_uvs[:, CORNER_ORDER].reshape(-1, 2)
     geo.setVertexFloatAttribValues("uv", flat.ravel().tolist())
 
 
@@ -224,7 +233,7 @@ def build_geometry(geo, node):
         generate(model, identity, expression,
                  params["rotations"], params["translation"]),
         dtype=float)
-    tris = np.asarray(model.triangles, dtype=int)
+    tris = np.asarray(model.triangles, dtype=int)[:, CORNER_ORDER]
     geo.createPoints(verts.tolist())
     geo.createPolygons(tris.tolist())
     add_uv_attribute(geo, model)
