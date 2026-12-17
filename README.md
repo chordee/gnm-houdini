@@ -158,6 +158,6 @@ hython -m unittest discover -s tests -v
 
 ## License
 
-This project (HDA, Python module, scripts) is released for personal and research use with no restrictions.
+This project (HDA, Python module, scripts) is released under the [MIT License](LICENSE).
 
 GNM is subject to its own license — Apache License 2.0, permissive for both non-commercial and commercial use; see the [GNM repository](https://github.com/google/GNM) for details. This repository does not redistribute any GNM code, model data, or weights.
