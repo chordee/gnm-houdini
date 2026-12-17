@@ -32,26 +32,80 @@ JOINT_PARMS = {
     "right_eye": "righteye_rot",
 }
 
+# Named expressions of GNM's OPENXR_HEAD model, in the order the HDA shows them.
+# Each name is also the parm name, prefixed with "shape_".
+FACE_SHAPES = {
+    "Brows": (
+        "inner_brow_raiser_l", "inner_brow_raiser_r",
+        "outer_brow_raiser_l", "outer_brow_raiser_r",
+        "brow_lowerer_l", "brow_lowerer_r",
+    ),
+    "Eyes": (
+        "eyes_closed_l", "eyes_closed_r",
+        "upper_lid_raiser_l", "upper_lid_raiser_r",
+        "lid_tightener_l", "lid_tightener_r",
+        "eyes_look_up_l", "eyes_look_up_r",
+        "eyes_look_down_l", "eyes_look_down_r",
+        "eyes_look_left_l", "eyes_look_left_r",
+        "eyes_look_right_l", "eyes_look_right_r",
+    ),
+    "Cheeks and Nose": (
+        "cheek_puff_l", "cheek_puff_r",
+        "cheek_raiser_l", "cheek_raiser_r",
+        "cheek_suck_l", "cheek_suck_r",
+        "nose_wrinkler_l", "nose_wrinkler_r",
+    ),
+    "Jaw": (
+        "jaw_drop", "jaw_thrust", "jaw_sideways_left", "jaw_sideways_right",
+        "chin_raiser_t", "chin_raiser_b",
+    ),
+    "Mouth": (
+        "lip_corner_puller_l", "lip_corner_puller_r",
+        "lip_corner_depressor_l", "lip_corner_depressor_r",
+        "lip_stretcher_l", "lip_stretcher_r",
+        "dimpler_l", "dimpler_r",
+        "upper_lip_raiser_l", "upper_lip_raiser_r",
+        "lower_lip_depressor_l", "lower_lip_depressor_r",
+        "lip_pucker_l", "lip_pucker_r",
+        "lip_pressor_l", "lip_pressor_r",
+        "lip_tightener_l", "lip_tightener_r",
+        "lip_funneler_lt", "lip_funneler_rt", "lip_funneler_lb", "lip_funneler_rb",
+        "lip_suck_lt", "lip_suck_rt", "lip_suck_lb", "lip_suck_rb",
+        "lips_toward", "mouth_left", "mouth_right",
+    ),
+    "Tongue": (
+        "tongue_out", "tongue_up", "tongue_down", "tongue_left", "tongue_right",
+    ),
+}
+
 # GNM winds quads counter-clockwise; Houdini's front faces are clockwise.
 # Polygons and UVs must share this order or UVs land on the wrong corners.
 CORNER_ORDER = [0, 3, 2, 1]
 
 
+def _load_model(variant):
+    try:
+        return gnm_numpy.GNM.from_remote(
+            version=gnm_numpy.GNMMajorVersion.V3, variant=variant)
+    except Exception as exc:
+        raise RuntimeError(
+            f"Failed to load the GNM {variant} model data. GNM downloads it on first"
+            " use, so check network access and that the GNM clone at GNM_REPO"
+            " is up to date (see README, Installation)."
+        ) from exc
+
+
 def get_model():
     global _MODEL
     if _MODEL is None:
-        try:
-            _MODEL = gnm_numpy.GNM.from_remote(
-                version=gnm_numpy.GNMMajorVersion.V3,
-                variant=gnm_numpy.GNMVariant.HEAD,
-            )
-        except Exception as exc:
-            raise RuntimeError(
-                "Failed to load the GNM Head model data. GNM downloads it on first"
-                " use, so check network access and that the GNM clone at GNM_REPO"
-                " is up to date (see README, Installation)."
-            ) from exc
+        _MODEL = _load_model(gnm_numpy.GNMVariant.HEAD)
     return _MODEL
+
+
+@functools.cache
+def face_shape_basis():
+    model = _load_model(gnm_numpy.GNMVariant.OPENXR_HEAD)
+    return dict(zip(model.expression_names, np.asarray(model.expression_basis)))
 
 
 def group_slices(names):
@@ -127,10 +181,28 @@ def compose_expression(model, seed, strength, offsets, semantic_vector=None, sem
     return apply_offsets(base, group_slices(model.expression_names), offsets)
 
 
-def generate(model, identity, expression=None, rotations=None, translation=None):
+def generate(model, identity, expression=None, rotations=None, translation=None,
+             face_shapes=None):
     # GNM's bases are float32. Float64 inputs make numpy convert them every call.
-    return model(*(None if p is None else np.asarray(p, dtype=np.float32)
-                   for p in (identity, expression, rotations, translation)))
+    identity, expression, rotations, translation = (
+        np.asarray(np.zeros(shape) if p is None else p, dtype=np.float32)
+        for p, shape in (
+            (identity, model.identity_dim),
+            (expression, model.expression_dim),
+            (rotations, (model.num_joints, 3)),
+            (translation, 3),
+        ))
+    if not face_shapes:
+        return model(identity, expression, rotations, translation)
+    # The same steps as GNM.__call__, with the shapes added before skinning so
+    # that they follow the pose.
+    verts = (model.vertex_positions_bind_pose(identity, expression)
+             + model.compute_pose_correctives(rotations))
+    basis = face_shape_basis()
+    for name, weight in face_shapes.items():
+        verts = verts + np.float32(weight) * basis[name]
+    return model.vertex_positions_world(
+        verts, model.joint_positions_bind_pose(identity), rotations, translation)
 
 
 def add_uv_attribute(geo, model):
@@ -221,6 +293,13 @@ def read_params(model, node):
             node.evalParm("semantic_expression_label"),
             int(node.evalParm("semantic_expression_seed")))
 
+    face_shapes = {}
+    for names in FACE_SHAPES.values():
+        for name in names:
+            weight = float(node.evalParm("shape_" + name))
+            if weight:
+                face_shapes[name] = weight
+
     return {
         "seed": int(node.evalParm("seed")),
         "strength": float(node.evalParm("strength")),
@@ -234,6 +313,7 @@ def read_params(model, node):
         "semantic_strength": semantic_strength,
         "semantic_expression": expression_vector,
         "semantic_expression_strength": semantic_expression_strength,
+        "face_shapes": face_shapes,
     }
 
 
@@ -250,7 +330,7 @@ def build_geometry(geo, node):
         semantic_strength=params["semantic_expression_strength"])
     verts = np.ascontiguousarray(
         generate(model, identity, expression,
-                 params["rotations"], params["translation"]),
+                 params["rotations"], params["translation"], params["face_shapes"]),
         dtype=np.float32)
     geo.copy(_template_geometry())
     geo.setPointFloatAttribValuesFromString("P", verts)

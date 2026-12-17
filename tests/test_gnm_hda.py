@@ -28,6 +28,8 @@ class FakeNode:
         "semantic_strength": 0.0,
         "semantic_expression_label": 0, "semantic_expression_seed": 0,
         "semantic_expression_strength": 0.0,
+        **{f"shape_{name}": 0.0
+           for names in gnm_hda.FACE_SHAPES.values() for name in names},
     }
 
     def __init__(self, parms=None):
@@ -278,6 +280,61 @@ class GnmHdaTest(unittest.TestCase):
         np.testing.assert_array_equal(self._positions(), self._positions(
             semantic_gender=1, semantic_seed=9,
             semantic_expression_label=5, semantic_expression_seed=9))
+
+    def _openxr_model(self):
+        return gnm_hda.gnm_numpy.GNM.from_remote(
+            version=gnm_hda.gnm_numpy.GNMMajorVersion.V3,
+            variant=gnm_hda.gnm_numpy.GNMVariant.OPENXR_HEAD)
+
+    def test_face_shapes_cover_every_openxr_expression_once(self):
+        names = [name for names in gnm_hda.FACE_SHAPES.values() for name in names]
+        self.assertCountEqual(names, self._openxr_model().expression_names)
+
+    def test_face_shapes_match_openxr_model(self):
+        openxr = self._openxr_model()
+        weights = {"jaw_drop": 0.7, "lip_corner_puller_l": 1.0,
+                   "tongue_out": 0.5, "eyes_closed_r": 1.2}
+        expression = np.zeros(openxr.expression_dim)
+        for name, weight in weights.items():
+            expression[list(openxr.expression_names).index(name)] = weight
+        identity = np.zeros(openxr.identity_dim)
+        identity[3] = 1.5
+        rotations = np.zeros((openxr.num_joints, 3))
+        rotations[list(openxr.joint_names).index("head")] = np.deg2rad([10.0, 30.0, 0.0])
+        rotations[list(openxr.joint_names).index("neck")] = np.deg2rad([0.0, 0.0, 20.0])
+        expected = openxr(identity, expression, rotations, np.array([0.1, 0.0, 0.0]))
+        actual = self._positions(
+            head_components=4, head_val3=1.5,
+            **{f"head_enable{i}": int(i == 3) for i in range(4)},
+            head_rot=(10.0, 30.0, 0.0), neck_rot=(0.0, 0.0, 20.0),
+            translation=(0.1, 0.0, 0.0),
+            **{f"shape_{name}": weight for name, weight in weights.items()})
+        np.testing.assert_allclose(actual.reshape(-1, 3), expected, atol=1e-6)
+
+    def test_generate_with_face_shapes_accepts_omitted_parameters(self):
+        openxr = self._openxr_model()
+        expression = np.zeros(openxr.expression_dim)
+        expression[list(openxr.expression_names).index("jaw_drop")] = 0.5
+        actual = gnm_hda.generate(
+            self.model, np.zeros(self.model.identity_dim), face_shapes={"jaw_drop": 0.5})
+        np.testing.assert_allclose(actual, openxr(expression=expression), atol=1e-6)
+
+    def test_face_shapes_add_to_other_expressions(self):
+        smile = {"semantic_expression_strength": 1.0, "semantic_expression_label": 5}
+        jaw = {"shape_jaw_drop": 0.5}
+        np.testing.assert_allclose(
+            self._positions(**smile, **jaw) - self._positions(**smile),
+            self._positions(**jaw) - self._positions(), atol=1e-6)
+
+    def test_second_model_is_needed_only_when_a_shape_is_used(self):
+        import unittest.mock as mock
+        gnm_hda.face_shape_basis.cache_clear()
+        self.addCleanup(gnm_hda.face_shape_basis.cache_clear)
+        with mock.patch.object(gnm_hda.gnm_numpy.GNM, "from_remote",
+                               side_effect=FileNotFoundError("no network")):
+            self._positions()
+            with self.assertRaisesRegex(RuntimeError, "README"):
+                self._positions(shape_jaw_drop=0.5)
 
     def test_group_slices_synthetic(self):
         names = ["a_000", "a_001", "b_000", "ccc_000", "ccc_001", "ccc_002"]

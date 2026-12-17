@@ -14,7 +14,7 @@ A personal research and development project that brings [GNM Head](https://githu
 
 ## What this project does
 
-- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 17,662 quads) from the GNM Head model, with full parameter control over identity, expression, and pose, semantic sampling by gender, ethnicity, or named expression (see Usage), and seam-correct per-corner UVs in a UDIM layout (a `uv` vertex attribute, see UV layout) ready for texturing.
+- **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 17,662 quads) from the GNM Head model, with full parameter control over identity, expression, and pose, semantic sampling by gender, ethnicity, or named expression, 68 named face shapes such as Jaw Drop (see Usage), and seam-correct per-corner UVs in a UDIM layout (a `uv` vertex attribute, see UV layout) ready for texturing.
 - **`houdini/python/gnm_hda.py`** — core logic: cached model load, seed-to-identity mapping, semantic sampling, mesh generation, geometry write. Uses Houdini's bundled numpy; no TensorFlow on the generation path. A single cook takes on the order of tens of milliseconds.
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
@@ -41,7 +41,7 @@ GNM itself is an external, read-only dependency: this repository contains no mod
   the tongue's average offset. Components 1 to 31 are the numbered ones.
 - **No textures or materials** — the mesh carries UVs, but no material or texture is wired in (GNM ships one modeling reference image, not a skin texture)
 - **One semantic label at a time** — no weighted blending of multiple labels yet.
-- **External GNM clone required** — neither GNM's code nor its model data is bundled; you need your own GNM checkout, two environment variables, and network access for the first model download (see below)
+- **External GNM clone required** — neither GNM's code nor its model data is bundled; you need your own GNM checkout, two environment variables, and network access for the first model downloads (see below)
 
 ---
 
@@ -79,21 +79,24 @@ replace `hython` with its full path.
    into the `packages/` folder of your Houdini user preferences directory
    (e.g. `$HOME/houdiniX.Y/packages/`).
 
-5. Download the model data (about 53 MB):
+5. Download the model data. The main model is about 53 MB. The face shapes
+   are in a second file of about 33 MB:
 
    ```
-   hython -c "import gnm_hda; gnm_hda.get_model()"
+   hython -c "import gnm_hda; gnm_hda.get_model(); gnm_hda.face_shape_basis()"
    ```
 
-   If you skip this step, the first cook downloads the data instead. GNM
-   caches the file as `v3_0/gnm_head.npz` in `GNM_CACHE_DIR` if that variable is
-   set, otherwise in `$XDG_CACHE_HOME/gnm/models` or `~/.cache/gnm/models`. For
-   a machine without network access, copy the file to the same location there.
+   If you skip this step, the first cook downloads the main model, and the
+   first use of a face shape downloads the second file. GNM caches them as
+   `v3_0/gnm_head.npz` and `v3_0/gnm_openxr_head.npz` in `GNM_CACHE_DIR` if
+   that variable is set, otherwise in `$XDG_CACHE_HOME/gnm/models` or
+   `~/.cache/gnm/models`. For a machine without network access, copy the files
+   to the same location there.
 
 ## Usage
 
 Launch Houdini and create a `GNM Head` node in a SOP context. Parameters are
-grouped in three tabs:
+grouped in four tabs:
 
 - **Identity** — `Seed`/`Strength` pick a random base face (0 = the average
   face). The Head and Teeth component lists plus three Eyeball sliders add
@@ -110,6 +113,11 @@ grouped in three tabs:
   Tongue) and an Iris slider. `Expression Label` and `Semantic Seed` pick
   a named expression (e.g. Happy, Surprise) the same way, blended in via
   `Semantic Strength`.
+- **Face Shapes** — 68 named movements, such as `Jaw Drop` and `Eyes Closed
+  L`, from 0 to 1. They are added on top of the Expression tab and follow the
+  Pose tab. `L` and `R` are the character's own left and right. `T` and `B`
+  are top and bottom. The `Eyes Look` shapes move only the eyelids, so turn
+  the eyeballs on the Pose tab.
 - **Pose** — axis-angle rotations in degrees for the neck, head, and each
   eyeball, plus a global translation.
 

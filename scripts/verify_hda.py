@@ -19,7 +19,7 @@ EXPECTED_TOP_PARMS = {
     "semantic_gender", "semantic_ethnicity", "semantic_seed",
     "semantic_strength", "semantic_expression_label",
     "semantic_expression_seed", "semantic_expression_strength",
-}
+} | {f"shape_{name}" for names in gnm_hda.FACE_SHAPES.values() for name in names}
 
 
 def main():
@@ -86,6 +86,14 @@ def main():
         assert np.abs(positions[0] - default_pos).max() > 1e-4, f"{strength} had no effect"
         assert np.abs(positions[1] - positions[0]).max() > 1e-4, f"{menu} had no effect"
         head.parm(strength).set(0.0)
+
+    neutral_pos = np.array(head.geometry().pointFloatAttribValues("P"))
+    for names in gnm_hda.FACE_SHAPES.values():
+        for name in names:
+            head.parm("shape_" + name).set(1.0)
+            shape_pos = np.array(head.geometry().pointFloatAttribValues("P"))
+            assert np.abs(shape_pos - neutral_pos).max() > 1e-4, f"shape_{name} had no effect"
+            head.parm("shape_" + name).set(0.0)
 
     print("verify_hda: all checks passed")
 
