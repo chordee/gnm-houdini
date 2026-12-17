@@ -39,15 +39,15 @@ def get_model():
     global _MODEL
     if _MODEL is None:
         try:
-            _MODEL = gnm_numpy.GNM.from_local(
+            _MODEL = gnm_numpy.GNM.from_remote(
                 version=gnm_numpy.GNMMajorVersion.V3,
                 variant=gnm_numpy.GNMVariant.HEAD,
             )
         except Exception as exc:
             raise RuntimeError(
-                "Failed to load the GNM Head model data from the GNM clone at"
-                " GNM_REPO. Check the clone is complete and matches the"
-                " supported version (see README, Installation)."
+                "Failed to load the GNM Head model data. GNM downloads it on first"
+                " use, so check network access and that the GNM clone at GNM_REPO"
+                " is up to date (see README, Installation)."
             ) from exc
     return _MODEL
 

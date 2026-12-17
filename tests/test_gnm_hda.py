@@ -383,7 +383,7 @@ class GnmHdaTest(unittest.TestCase):
             raise FileNotFoundError("gnm_head.npz missing")
         try:
             with mock.patch.object(
-                    gnm_hda.gnm_numpy.GNM, "from_local", staticmethod(boom)):
+                    gnm_hda.gnm_numpy.GNM, "from_remote", staticmethod(boom)):
                 with self.assertRaises(RuntimeError) as ctx:
                     gnm_hda.get_model()
                 self.assertIn("README", str(ctx.exception))

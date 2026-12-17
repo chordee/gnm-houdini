@@ -41,14 +41,14 @@ GNM itself is an external, read-only dependency: this repository contains no mod
   changes.
 - **No textures or materials** — the mesh carries UVs, but no material or texture is wired in (GNM ships one modeling reference image, not a skin texture)
 - **Semantic sampling needs a separate running server** — GNM's semantic sampler requires TensorFlow, which is not bundled into Houdini's Python; `semantic_server/` runs it separately and the HDA calls it over HTTP only when you click a "Sample" button (never during a normal cook). Single-label only — no weighted blending of multiple labels yet.
-- **External GNM clone required** — model data is not bundled; you need your own GNM checkout and two environment variables (see below)
+- **External GNM clone required** — neither GNM's code nor its model data is bundled; you need your own GNM checkout, two environment variables, and network access for the first model download (see below)
 
 ---
 
 ## Requirements
 
-- Houdini — tested with 22.0.368 (bundled Python 3.13, numpy 2.3); also verified with 21.0.729 (Python 3.11, numpy 1.26)
-- A clone of GNM: https://github.com/google/GNM
+- Houdini 22 — tested with 22.0.429 (bundled Python 3.13, numpy 2.3). Houdini 21 does not work: GNM needs Python 3.12 or newer, and Houdini 21 bundles 3.11.
+- A clone of GNM: https://github.com/google/GNM — tested with commit `d696aaa` (2026-12-16). Clones older than 2026-09-08 lack `GNM.from_remote()` and do not work.
 - Optional, for semantic sampling only — [uv](https://docs.astral.sh/uv/) (Python 3.13, fetched automatically by uv); see `semantic_server/README.md`
 
 The commands below call `hython`, Houdini's bundled Python interpreter. It lives
@@ -63,7 +63,7 @@ replace `hython` with its full path.
    `deps/` directory (run from the repository root):
 
    ```
-   hython -m pip install --target=./deps etils absl-py immutabledict typing_extensions
+   hython -m pip install --target=./deps etils absl-py immutabledict jaxtyping typing_extensions
    ```
 
    (numpy is provided by Houdini, so it is not installed. The core generation
@@ -79,6 +79,17 @@ replace `hython` with its full path.
    `HOUDINI_PACKAGE_DIR` to `$GNM_HOUDINI/houdini/packages`, or copy that JSON
    into the `packages/` folder of your Houdini user preferences directory
    (e.g. `$HOME/houdiniX.Y/packages/`).
+
+5. Download the model data (about 53 MB):
+
+   ```
+   hython -c "import gnm_hda; gnm_hda.get_model()"
+   ```
+
+   If you skip this step, the first cook downloads the data instead. GNM
+   caches the file as `v3_0/gnm_head.npz` in `GNM_CACHE_DIR` if that variable is
+   set, otherwise in `$XDG_CACHE_HOME/gnm/models` or `~/.cache/gnm/models`. For
+   a machine without network access, copy the file to the same location there.
 
 ## Usage
 
