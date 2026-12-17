@@ -127,7 +127,9 @@ def compose_expression(model, seed, strength, offsets, semantic_vector=None, sem
 
 
 def generate(model, identity, expression=None, rotations=None, translation=None):
-    return model(identity, expression, rotations, translation)
+    # GNM's bases are float32. Float64 inputs make numpy convert them every call.
+    return model(*(None if p is None else np.asarray(p, dtype=np.float32)
+                   for p in (identity, expression, rotations, translation)))
 
 
 def add_uv_attribute(geo, model):
