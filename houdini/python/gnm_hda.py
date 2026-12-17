@@ -185,8 +185,13 @@ def generate(model, identity, expression=None, rotations=None, translation=None,
              face_shapes=None):
     # GNM's bases are float32. Float64 inputs make numpy convert them every call.
     identity, expression, rotations, translation = (
-        None if p is None else np.asarray(p, dtype=np.float32)
-        for p in (identity, expression, rotations, translation))
+        np.asarray(np.zeros(shape) if p is None else p, dtype=np.float32)
+        for p, shape in (
+            (identity, model.identity_dim),
+            (expression, model.expression_dim),
+            (rotations, (model.num_joints, 3)),
+            (translation, 3),
+        ))
     if not face_shapes:
         return model(identity, expression, rotations, translation)
     # The same steps as GNM.__call__, with the shapes added before skinning so

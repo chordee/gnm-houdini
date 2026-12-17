@@ -311,6 +311,14 @@ class GnmHdaTest(unittest.TestCase):
             **{f"shape_{name}": weight for name, weight in weights.items()})
         np.testing.assert_allclose(actual.reshape(-1, 3), expected, atol=1e-6)
 
+    def test_generate_with_face_shapes_accepts_omitted_parameters(self):
+        openxr = self._openxr_model()
+        expression = np.zeros(openxr.expression_dim)
+        expression[list(openxr.expression_names).index("jaw_drop")] = 0.5
+        actual = gnm_hda.generate(
+            self.model, np.zeros(self.model.identity_dim), face_shapes={"jaw_drop": 0.5})
+        np.testing.assert_allclose(actual, openxr(expression=expression), atol=1e-6)
+
     def test_face_shapes_add_to_other_expressions(self):
         smile = {"semantic_expression_strength": 1.0, "semantic_expression_label": 5}
         jaw = {"shape_jaw_drop": 0.5}
