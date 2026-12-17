@@ -68,13 +68,18 @@ def group_slices(names):
     return slices
 
 
+def _rng(seed):
+    # default_rng rejects negatives; wrapping leaves non-negative seeds unchanged.
+    return np.random.default_rng(seed % 2**64)
+
+
 def identity_from_seed(model, seed, strength):
-    rng = np.random.default_rng(seed)
+    rng = _rng(seed)
     return rng.normal(size=model.identity_dim) * strength
 
 
 def expression_from_seed(model, seed, strength):
-    rng = np.random.default_rng(seed)
+    rng = _rng(seed)
     return rng.normal(size=model.expression_dim) * strength
 
 
