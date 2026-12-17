@@ -33,21 +33,20 @@ def main():
     head.cook(force=True)
     geo = head.geometry()
     assert geo.intrinsicValue("pointcount") == 17821, geo.intrinsicValue("pointcount")
-    assert geo.intrinsicValue("primitivecount") == 35324
+    assert geo.intrinsicValue("primitivecount") == 17662
 
     uv_attrib = geo.findVertexAttrib("uv")
     assert uv_attrib is not None, "uv vertex attribute missing"
     assert uv_attrib.size() == 3, f"expected 3-float uv attribute, got size {uv_attrib.size()}"
     model = gnm_hda.get_model()
-    expected_uv = np.asarray(model.triangle_uvs, dtype=float)[0, 0]
+    expected_uv = np.asarray(model.quad_uvs_udim, dtype=float)[0, 0]
     actual_uv = geo.iterPrims()[0].vertices()[0].attribValue("uv")
     assert np.allclose(actual_uv[:2], expected_uv, atol=1e-6), (
         f"expected first vertex uv {expected_uv.tolist()}, got {actual_uv}"
     )
     all_uvs = np.array(geo.vertexFloatAttribValues("uv")).reshape(-1, 3)
-    assert np.abs(all_uvs[:, :2]).max() > 1e-6, (
-        "every cooked vertex uv is (0, 0) — the uv attribute was never written"
-    )
+    tiles = set((1001 + np.floor(all_uvs[:, 0])).astype(int).tolist())
+    assert tiles == set(range(1001, 1008)), f"unexpected UDIM tiles: {sorted(tiles)}"
 
     assert head.parm("semantic_strength").eval() == 0.0
     assert head.parm("semantic_expression_strength").eval() == 0.0
