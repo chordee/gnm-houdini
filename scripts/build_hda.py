@@ -39,6 +39,13 @@ def _slider(name, label):
     )
 
 
+def _strength(name, label, default=0.0):
+    return hou.FloatParmTemplate(
+        name, label, 1, default_value=(default,),
+        min=0.0, max=2.0, min_is_strict=False, max_is_strict=False,
+    )
+
+
 def _multiparm_block(base, label, size):
     folder = hou.FolderParmTemplate(
         base + "_components",
@@ -79,8 +86,7 @@ def parameter_templates(model):
     identity = hou.FolderParmTemplate("identity_folder", "Identity")
     identity.addParmTemplate(
         hou.IntParmTemplate("seed", "Seed", 1, default_value=(0,)))
-    identity.addParmTemplate(
-        hou.FloatParmTemplate("strength", "Strength", 1, default_value=(1.0,)))
+    identity.addParmTemplate(_strength("strength", "Strength", default=1.0))
     identity.addParmTemplate(
         _multiparm_block("head", "Head", id_sizes["head"]))
     for i in range(id_sizes["eyes"]):
@@ -93,22 +99,14 @@ def parameter_templates(model):
         _enum_menu("semantic_ethnicity", "Ethnicity", semantic_sampler.Ethnicity))
     identity.addParmTemplate(
         hou.IntParmTemplate("semantic_seed", "Semantic Seed", 1, default_value=(0,)))
-    identity.addParmTemplate(
-        hou.FloatParmTemplate("semantic_strength", "Semantic Strength", 1,
-                              default_value=(0.0,)))
+    identity.addParmTemplate(_strength("semantic_strength", "Semantic Strength"))
 
     expression = hou.FolderParmTemplate("expression_folder", "Expression")
     expression.addParmTemplate(
         hou.IntParmTemplate("exp_seed", "Exp Seed", 1, default_value=(0,)))
-    expression.addParmTemplate(
-        hou.FloatParmTemplate("exp_strength", "Exp Strength", 1,
-                              default_value=(0.0,)))
-    for prefix, base, label in (
-        ("left_eye_region", "lefteye", "Left Eye"),
-        ("right_eye_region", "righteye", "Right Eye"),
-        ("lower_face_region", "lowerface", "Lower Face"),
-        ("tongue", "tongue", "Tongue"),
-    ):
+    expression.addParmTemplate(_strength("exp_strength", "Exp Strength"))
+    for prefix, base in gnm_hda.EXPRESSION_MULTIPARM_GROUPS.items():
+        label = prefix.removesuffix("_region").replace("_", " ").title()
         expression.addParmTemplate(
             _multiparm_block(base, label, exp_sizes[prefix]))
     if exp_sizes["pupils"] != 1:
@@ -125,8 +123,7 @@ def parameter_templates(model):
         hou.IntParmTemplate("semantic_expression_seed", "Semantic Seed", 1,
                             default_value=(0,)))
     expression.addParmTemplate(
-        hou.FloatParmTemplate("semantic_expression_strength", "Semantic Strength", 1,
-                              default_value=(0.0,)))
+        _strength("semantic_expression_strength", "Semantic Strength"))
 
     pose = hou.FolderParmTemplate("pose_folder", "Pose")
     for joint, parm in gnm_hda.JOINT_PARMS.items():
@@ -148,8 +145,8 @@ def build(otl_path):
 
     output = subnet.node("output0") or subnet.createNode("output", "output0")
     output.setInput(0, pysop)
-    pysop.setDisplayFlag(True)
-    pysop.setRenderFlag(True)
+    output.setDisplayFlag(True)
+    output.setRenderFlag(True)
 
     asset = subnet.createDigitalAsset(
         name="gnm::gnm_head::1.0",
