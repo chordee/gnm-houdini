@@ -15,7 +15,7 @@ A personal research and development project that brings [GNM Head](https://githu
 ## What this project does
 
 - **`gnm::gnm_head::1.0` HDA** — a SOP node that generates a head mesh (17,821 points / 35,324 triangles) from the GNM Head model, with full parameter control over identity, expression, and pose, semantic sampling by gender, ethnicity, or named expression (see Usage), and seam-correct per-corner UVs (a `uv` vertex attribute) ready for texturing.
-- **`houdini/python/gnm_hda.py`** — core logic: cached model load, seed-to-identity mapping, semantic sampling, mesh generation, geometry write. Uses Houdini's bundled numpy; no TensorFlow on the generation path. A single cook takes on the order of tens of milliseconds.
+- **`houdini/python/gnm_hda.py`** — core logic: cached model load, seed-to-identity mapping, semantic sampling, mesh generation, geometry write. Uses Houdini's bundled numpy; no TensorFlow on the generation path. A single cook takes about 0.1 seconds.
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
 - **`tests/test_gnm_hda.py`** — unit tests runnable under hython.
@@ -130,8 +130,9 @@ The node samples on every cook, so you can animate all of these parameters.
 Houdini warns that it skipped `server_url`, `sample_identity`,
 `semantic_identity_json`, `sample_expression`, and `semantic_expression_json`.
 These parameters no longer exist. The node now samples from its current
-labels and seeds, so a face changes only if you edited those parameters
-after the last time you pressed a Sample button.
+labels and seeds whenever `Semantic Strength` is not 0. A face therefore
+changes only if you edited those parameters after you last pressed a Sample
+button, or if you raised `Semantic Strength` without ever pressing one.
 
 ## Development
 
