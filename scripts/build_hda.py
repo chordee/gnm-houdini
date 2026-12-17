@@ -74,6 +74,27 @@ def _vec3(name, label, min_val, max_val):
     )
 
 
+def _face_shape_label(name):
+    words = name.split("_")
+    if len(words[-1]) <= 2:  # l, r, t, b, or a corner such as lt
+        return " ".join(words[:-1]).title() + " " + words[-1].upper()
+    return " ".join(words).title()
+
+
+def _face_shapes_folder():
+    tab = hou.FolderParmTemplate("face_shapes_folder", "Face Shapes")
+    for group, names in gnm_hda.FACE_SHAPES.items():
+        folder = hou.FolderParmTemplate(
+            "shapes_" + group.lower().replace(" ", "_"), group,
+            folder_type=hou.folderType.Collapsible)
+        for name in names:
+            folder.addParmTemplate(hou.FloatParmTemplate(
+                "shape_" + name, _face_shape_label(name), 1, default_value=(0.0,),
+                min=0.0, max=1.0, min_is_strict=False, max_is_strict=False))
+        tab.addParmTemplate(folder)
+    return tab
+
+
 def _sizes(names):
     return {prefix: sl.stop - sl.start
             for prefix, sl in gnm_hda.group_slices(names).items()}
@@ -131,7 +152,7 @@ def parameter_templates(model):
         pose.addParmTemplate(_vec3(parm, label, -180.0, 180.0))
     pose.addParmTemplate(_vec3("translation", "Translation", -1.0, 1.0))
 
-    return (identity, expression, pose)
+    return (identity, expression, _face_shapes_folder(), pose)
 
 
 def build(otl_path):
