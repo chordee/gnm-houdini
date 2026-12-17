@@ -30,6 +30,10 @@ JOINT_PARMS = {
     "right_eye": "righteye_rot",
 }
 
+# GNM winds triangles counter-clockwise; Houdini's front faces are clockwise.
+# Polygons and UVs must share this order or UVs land on the wrong corners.
+CORNER_ORDER = [0, 2, 1]
+
 
 def get_model():
     global _MODEL
@@ -134,7 +138,7 @@ def add_uv_attribute(geo, model):
         )
     geo.addAttrib(hou.attribType.Vertex, "uv", (0.0, 0.0, 0.0))
     flat = np.zeros((tri_uvs.shape[0] * tri_uvs.shape[1], 3), dtype=float)
-    flat[:, :2] = tri_uvs.reshape(-1, 2)
+    flat[:, :2] = tri_uvs[:, CORNER_ORDER].reshape(-1, 2)
     geo.setVertexFloatAttribValues("uv", flat.ravel().tolist())
 
 
@@ -224,7 +228,7 @@ def build_geometry(geo, node):
         generate(model, identity, expression,
                  params["rotations"], params["translation"]),
         dtype=float)
-    tris = np.asarray(model.triangles, dtype=int)
+    tris = np.asarray(model.triangles, dtype=int)[:, CORNER_ORDER]
     geo.createPoints(verts.tolist())
     geo.createPolygons(tris.tolist())
     add_uv_attribute(geo, model)
