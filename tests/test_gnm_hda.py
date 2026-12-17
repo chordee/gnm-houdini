@@ -67,6 +67,13 @@ class GnmHdaTest(unittest.TestCase):
         a = gnm_hda.identity_from_seed(self.model, 42, 0.0)
         np.testing.assert_array_equal(a, np.zeros(self.model.identity_dim))
 
+    def test_negative_seeds_are_valid_and_distinct(self):
+        for from_seed in (gnm_hda.identity_from_seed, gnm_hda.expression_from_seed):
+            a, b, positive = (from_seed(self.model, seed, 1.0) for seed in (-1, -2, 1))
+            self.assertGreater(np.abs(a - b).max(), 0.0)
+            self.assertGreater(np.abs(a - positive).max(), 0.0)
+            np.testing.assert_array_equal(a, from_seed(self.model, -1, 1.0))
+
     def test_generate_returns_mesh_shape(self):
         identity = gnm_hda.identity_from_seed(self.model, 3, 1.0)
         verts = gnm_hda.generate(self.model, identity)
@@ -78,25 +85,32 @@ class GnmHdaTest(unittest.TestCase):
         template = np.asarray(self.model.template_vertex_positions)
         self.assertTrue(np.allclose(verts, template, atol=1e-5))
 
-    def test_add_uv_attribute_matches_triangle_uvs(self):
+    def test_build_geometry_uvs_stay_on_their_points(self):
         import hou
-        identity = np.zeros(self.model.identity_dim)
-        verts = np.asarray(gnm_hda.generate(self.model, identity))
-        tris = np.asarray(self.model.triangles, dtype=int)
         geo = hou.Geometry()
-        geo.createPoints(verts.tolist())
-        prims = geo.createPolygons(tris.tolist())
-
-        gnm_hda.add_uv_attribute(geo, self.model)
-
+        gnm_hda.build_geometry(geo, FakeNode({"strength": 0.0}))
+        prims = geo.prims()
+        tris = np.asarray(self.model.triangles)
         tri_uvs = np.asarray(self.model.triangle_uvs, dtype=float)
         for i in (0, 1, len(prims) - 1):
-            prim = prims[i]
-            for j, vtx in enumerate(prim.vertices()):
-                u, v, w = vtx.attribValue("uv")
-                self.assertAlmostEqual(u, tri_uvs[i, j, 0], places=6)
-                self.assertAlmostEqual(v, tri_uvs[i, j, 1], places=6)
+            expected = dict(zip(tris[i].tolist(), tri_uvs[i].tolist()))
+            actual = {vtx.point().number(): vtx.attribValue("uv")
+                      for vtx in prims[i].vertices()}
+            self.assertEqual(actual.keys(), expected.keys())
+            for point, (u, v, w) in actual.items():
+                np.testing.assert_allclose((u, v), expected[point], atol=1e-6)
                 self.assertEqual(w, 0.0)
+
+    def test_build_geometry_normals_point_outward(self):
+        import hou
+        geo = hou.Geometry()
+        gnm_hda.build_geometry(geo, FakeNode({"strength": 0.0}))
+        points = geo.points()
+        pos = np.array([p.position() for p in points])
+        for axis, name in ((2, "nose tip"), (1, "crown")):
+            point = points[int(pos[:, axis].argmax())]
+            for prim in point.prims():
+                self.assertGreater(prim.normal()[axis], 0.0, name)
 
     def test_add_uv_attribute_rejects_mismatched_triangle_count(self):
         import hou
