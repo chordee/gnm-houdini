@@ -30,7 +30,7 @@ MOCK_MODE = os.environ.get("MOCK_MODE", "1") == "1"
 LITERT_THREADS = int(os.environ.get("GNM_LITERT_THREADS", "4"))
 VIDEO_SUFFIXES = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 # Part of every cache key, so results from older fitting code are not reused.
-FIT_VERSION = "1"
+FIT_VERSION = "2"
 
 _jobs: dict[str, dict] = {}
 _models = None

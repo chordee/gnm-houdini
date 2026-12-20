@@ -214,16 +214,47 @@ class FitClientTest(unittest.TestCase):
         self.assertEqual(again, camera, "a second fit updates the same camera")
         self.assertAlmostEqual(gnm_camera.opencv_camera(camera, 1)["intrinsics"][0, 0], 600.0)
 
+    def test_heads_of_the_same_name_get_cameras_of_their_own(self):
+        other = hou.node("/obj").createNode("geo")
+        self.addCleanup(other.destroy)
+        twin = other.createNode("gnm::gnm_head::1.0", self.head.name())
+        cameras = [gnm_fit_client.estimated_camera(head, 500.0, (384, 480), "plate.jpg")
+                   for head in (self.head, twin)]
+        for camera in cameras:
+            self.addCleanup(camera.destroy)
+        self.assertNotEqual(cameras[0], cameras[1])
+        self.assertEqual([camera.inputs()[0] for camera in cameras], [self.geo, other])
+
+    def test_the_background_keeps_hip_only_while_it_finds_the_plate(self):
+        hip = hou.text.expandString("$HIP")
+        self.assertEqual(gnm_fit_client.plate_path("$HIP/plate/frame_$F4.jpg", hip),
+                         "$HIP/plate/frame_$F4.jpg")
+        self.assertEqual(gnm_fit_client.plate_path("$HIP/plate/frame_$F4.jpg", "D:/old"),
+                         "D:/old/plate/frame_$F4.jpg")
+
+    def test_an_error_while_applying_is_reported(self):
+        messages, _ = self._press_fit(
+            camera=False,
+            submit=lambda url, paths, request: "job-1",
+            wait=lambda url, job_id, keep_waiting: {
+                "status": "done", "frames": 1, "elapsed": 1.0, "cached": False,
+                "focal_length": None, "image_size": [64, 48]},
+            download=lambda url, job_id, folder: "result.npz")
+        self.assertEqual(len(messages), 1, messages)
+        self.assertTrue(messages[0][1], messages[0][0])
+        self.assertEqual(self.head.evalParm("fit_job"), "")
+        self.assertTrue(self.head.evalParm("fit_status").startswith("Error: "))
+
     @unittest.skipUnless(SERVER, "set GNM_SERVER_URL to a running server")
     def test_a_fit_without_a_camera_builds_one(self):
         messages, _ = self._press_fit(camera=False)
-        camera = self.geo.parent().node("gnm_head1_fit_camera")
+        camera = self.geo.parent().node(f"{self.geo.name()}_{self.head.name()}_fit_camera")
         self.assertIsNotNone(camera, messages)
         self.assertIn(f"assumed {camera.path()}", messages[0][0])
         self.assertEqual(camera.evalParmTuple("res"), (64, 48))
         self.assertAlmostEqual(gnm_camera.opencv_camera(camera, 5)["intrinsics"][0, 0], 64.0, places=4)
         hou.undos.performUndo()
-        self.assertIsNone(self.geo.parent().node("gnm_head1_fit_camera"), "one undo removes it")
+        self.assertIsNone(self.geo.parent().node(f"{self.geo.name()}_{self.head.name()}_fit_camera"), "one undo removes it")
         self.assertEqual(self.head.evalParm("gnm_file"), "")
 
     def test_cancel_while_sending_cancels_the_job_once_it_is_named(self):

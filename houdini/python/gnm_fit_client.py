@@ -132,7 +132,9 @@ def estimated_camera(node, focal_length, image_size, plate):
     fitted focal length in pixels. Returns the camera."""
     width, height = image_size
     head_object = node.creator()
-    name = f"{node.name()}_fit_camera"
+    # Named after the head's path, so heads of the same name in different
+    # objects get cameras of their own.
+    name = node.path()[len(head_object.parent().path()) + 1:].replace("/", "_") + "_fit_camera"
     camera = head_object.parent().node(name)
     if camera is None or camera.type().name() != "cam":
         camera = head_object.parent().createNode("cam", name)
@@ -151,6 +153,15 @@ def estimated_camera(node, focal_length, image_size, plate):
     camera.parm("focal").set(focal_length * camera.evalParm("aperture") / width)
     camera.parm("vm_background").set(plate)
     return camera
+
+
+def plate_path(plate, hip):
+    """The camera background for a plate chosen while $HIP was `hip`. It keeps
+    $HIP while that is unchanged, and otherwise names the folder the plate
+    was read from, leaving frame variables such as $F4 in place."""
+    if hou.text.expandString("$HIP") == hip:
+        return plate
+    return plate.replace("${HIP}", hip).replace("$HIP", hip)
 
 
 def _note(node, name, value):
@@ -197,12 +208,12 @@ def fit(node):
     folder = node.parm("fit_output").unexpandedString().rstrip("/")
     threading.Thread(
         target=_follow,
-        args=(node, _server(node), ticket, paths, request, frames[0], plate, folder,
-              hou.text.expandString(folder)),
+        args=(node, _server(node), ticket, paths, request, frames[0], plate,
+              hou.text.expandString("$HIP"), folder, hou.text.expandString(folder)),
         daemon=True).start()
 
 
-def _follow(node, url, ticket, paths, request, start, plate, folder, expanded_folder):
+def _follow(node, url, ticket, paths, request, start, plate, hip, folder, expanded_folder):
     # HOM is not thread-safe, so every node access runs on the main thread.
     import hdefereval
 
@@ -259,8 +270,8 @@ def _follow(node, url, ticket, paths, request, start, plate, folder, expanded_fo
             changed = apply_result(node, result_path(folder, expanded_folder, name), start)
             camera = None
             if plate is not None:
-                camera = estimated_camera(
-                    node, status["focal_length"], status["image_size"], plate)
+                camera = estimated_camera(node, status["focal_length"], status["image_size"],
+                                          plate_path(plate, hip))
         _note(node, "fit_job", "")
         cached = " (cached)" if status.get("cached") else ""
         _note(node, "fit_status", f"Done, {status['elapsed']:.0f} s{cached}")
@@ -272,7 +283,11 @@ def _follow(node, url, ticket, paths, request, start, plate, folder, expanded_fo
                      f" {camera.evalParm('focal'):.1f} mm. Look through it to check the fit.")
         return text
 
-    text = on_main(finish)
+    try:
+        text = on_main(finish)
+    except Exception as exc:  # the thread must report, whatever went wrong
+        on_main(fail, str(exc))
+        return
     if text:
         hdefereval.executeDeferred(_message, text)
 
