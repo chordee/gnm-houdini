@@ -96,7 +96,7 @@ replace `hython` with its full path.
 ## Usage
 
 Launch Houdini and create a `GNM Head` node in a SOP context. Parameters are
-grouped in four tabs:
+grouped in five tabs:
 
 - **Identity** — `Seed`/`Strength` pick a random base face (0 = the average
   face). The Head and Teeth component lists plus three Eyeball sliders add
@@ -120,6 +120,8 @@ grouped in four tabs:
   the eyeballs on the Pose tab.
 - **Pose** — axis-angle rotations in degrees for the neck, head, and each
   eyeball, plus a global translation.
+- **Files** — read GNM parameters and OpenXR face-tracking weights from files
+  (see Reading parameters from files).
 
 ### Getting started with semantic sampling
 
@@ -133,6 +135,73 @@ grouped in four tabs:
    pick an `Expression Label`.
 
 The node samples on every cook, so you can animate all of these parameters.
+
+### Reading parameters from files
+
+The Files tab reads two kinds of file, so parameters made by another tool can
+drive the head, such as a fitting tool or an Android XR face-tracking
+recording. Neither GNM nor OpenXR defines a file format, so these formats are
+this project's own. They follow GNM's array names and the OpenXR parameter
+names.
+
+Values from a file add to the other tabs, the same way the seed and the
+sliders add up:
+
+- `identity` and `expression` add to the Identity and Expression tabs. Set
+  `Strength` to 0 to see only the file.
+- OpenXR weights add to the Face Shapes tab.
+- The file's pose comes first, and the Pose tab rotates each joint further.
+  Translations add.
+
+`Start Frame` is the frame where a file's first sample plays. Each frame uses
+the nearest sample, without interpolation. Before the first sample and after
+the last one, the head holds that sample. The node reads a file again when it
+changes on disk.
+
+**GNM parameters (`.npz`).** A NumPy archive with any of these arrays:
+
+| Array | Shape | Meaning |
+| :--- | :--- | :--- |
+| `identity` | (frames, 253) or (253,) | Identity coefficients |
+| `expression` | (frames, 383) or (383,) | Expression coefficients |
+| `rotations` | (frames, 4, 3) or (4, 3) | Axis-angle joint rotations in radians, for the neck, head, left eye, and right eye |
+| `translation` | (frames, 3) or (3,) | Root translation |
+| `version` | text | Optional GNM version, such as `4.0` |
+
+The file has one row per frame. An array without the frames axis applies to
+every frame, for example one identity for a whole video. Arrays with a frames
+axis must have the same number of rows. Any other array name is an error. For
+example, to save the parameters of a GNM Prediction result:
+
+```python
+import numpy as np
+
+np.savez("fit.npz", identity=prediction.identity, expression=prediction.expression,
+         rotations=prediction.rotations, translation=prediction.translation,
+         version="4.0")
+```
+
+**OpenXR weights (`.json`).**
+
+```json
+{
+  "fps": 30,
+  "frames": [
+    {"weights": {"jaw_drop": 0.4, "eyes_closed_l": 1.0}},
+    {"time": 0.04, "weights": {"jaw_drop": 0.5}}
+  ]
+}
+```
+
+- `weights` maps names to values. The names are the 68
+  `XR_ANDROID_face_tracking` parameters in GNM's spelling, the same as the
+  Face Shapes tab: `jaw_drop`, `eyes_closed_l`, and so on. A missing name is 0,
+  and an unknown name is an error.
+- `time` is optional, in seconds. A frame without it is at its index divided
+  by `fps`, so `fps` is required only when some frame has no `time`. Times
+  count from the first frame, so recordings with absolute timestamps also
+  work. Times must increase.
+- The frame rate may differ from the scene's. The node places frames by time.
 
 ### UV layout
 
