@@ -4,6 +4,10 @@ Requires GNM_HOUDINI, GNM_REPO, HOUDINI_PACKAGE_DIR to be set so the
 package provides PYTHONPATH and hpath, like a real user session.
 """
 
+import json
+import os
+import tempfile
+
 import numpy as np
 
 import hou
@@ -19,6 +23,7 @@ EXPECTED_TOP_PARMS = {
     "semantic_gender", "semantic_ethnicity", "semantic_seed",
     "semantic_strength", "semantic_expression_label",
     "semantic_expression_seed", "semantic_expression_strength",
+    "gnm_file", "gnm_file_start", "openxr_file", "openxr_file_start",
 } | {f"shape_{name}" for names in gnm_hda.FACE_SHAPES.values() for name in names}
 
 
@@ -94,6 +99,24 @@ def main():
             shape_pos = np.array(head.geometry().pointFloatAttribValues("P"))
             assert np.abs(shape_pos - neutral_pos).max() > 1e-4, f"shape_{name} had no effect"
             head.parm("shape_" + name).set(0.0)
+
+    with tempfile.TemporaryDirectory() as directory:
+        gnm_path = os.path.join(directory, "params.npz")
+        np.savez(gnm_path, translation=[[0.0, 0.0, 0.0], [0.1, 0.0, 0.0]])
+        openxr_path = os.path.join(directory, "weights.json")
+        with open(openxr_path, "w", encoding="utf-8") as f:
+            json.dump({"fps": hou.fps(), "frames": [
+                {"weights": {}}, {"weights": {"jaw_drop": 1.0}}]}, f)
+        for parm, path in (("gnm_file", gnm_path), ("openxr_file", openxr_path)):
+            head.parm(parm).set(path)
+            positions = []
+            for frame in (1, 2):
+                hou.setFrame(frame)
+                positions.append(np.array(head.geometry().pointFloatAttribValues("P")))
+            assert np.allclose(positions[0], neutral_pos, atol=1e-6), f"{parm} frame 1 changed the head"
+            assert np.abs(positions[1] - positions[0]).max() > 1e-3, f"{parm} did not follow the frame"
+            head.parm(parm).set("")
+        hou.setFrame(1)
 
     print("verify_hda: all checks passed")
 

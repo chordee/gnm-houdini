@@ -1,5 +1,9 @@
+import json
+import os
+import tempfile
 import unittest
 
+import hou
 import numpy as np
 
 import gnm_hda
@@ -28,6 +32,8 @@ class FakeNode:
         "semantic_strength": 0.0,
         "semantic_expression_label": 0, "semantic_expression_seed": 0,
         "semantic_expression_strength": 0.0,
+        "gnm_file": "", "gnm_file_start": 1.0,
+        "openxr_file": "", "openxr_file_start": 1.0,
         **{f"shape_{name}": 0.0
            for names in gnm_hda.FACE_SHAPES.values() for name in names},
     }
@@ -495,6 +501,162 @@ class GnmHdaTest(unittest.TestCase):
                 self.assertIn("README", str(ctx.exception))
         finally:
             gnm_hda._MODEL = previous_model
+
+
+class FileInputTest(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.model = gnm_hda.get_model()
+        cls.head = list(cls.model.joint_names).index("head")
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = directory.name
+        frame, fps = hou.frame(), hou.fps()
+        self.addCleanup(hou.setFps, fps)
+        self.addCleanup(hou.setFrame, frame)
+
+    def _npz(self, name="params.npz", **arrays):
+        path = os.path.join(self.dir, name)
+        np.savez(path, **arrays)
+        return path
+
+    def _json(self, doc, name="weights.json"):
+        path = os.path.join(self.dir, name)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        return path
+
+    def _positions(self, frame=1.0, **parms):
+        hou.setFrame(frame)
+        geo = hou.Geometry()
+        gnm_hda.build_geometry(geo, FakeNode({"strength": 0.0, **parms}))
+        return np.array(geo.pointFloatAttribValues("P")).reshape(-1, 3)
+
+    def _shapes(self, frame, **parms):
+        hou.setFrame(frame)
+        return gnm_hda.read_params(self.model, FakeNode(parms))["face_shapes"]
+
+    def test_gnm_file_reproduces_model_output(self):
+        rng = np.random.default_rng(1)
+        identity = rng.normal(size=self.model.identity_dim)
+        expression = rng.normal(size=(3, self.model.expression_dim))
+        rotations = rng.uniform(-0.4, 0.4, size=(3, self.model.num_joints, 3))
+        translation = rng.uniform(-0.1, 0.1, size=(3, 3))
+        path = self._npz(identity=identity, expression=expression,
+                         rotations=rotations, translation=translation, version="4.0")
+        for row in range(3):
+            expected = self.model(identity, expression[row], rotations[row], translation[row])
+            actual = self._positions(5.0 + row, gnm_file=path, gnm_file_start=5.0)
+            np.testing.assert_allclose(actual, expected, atol=1e-5, err_msg=f"row {row}")
+
+    def test_gnm_file_frames_round_to_the_nearest_row_and_clamp(self):
+        rows = np.array([[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]])
+        path = self._npz(translation=rows)
+        rest = self._positions()
+        for frame, row in ((1.0, 0), (5.0, 0), (6.4, 1), (6.6, 2), (100.0, 2)):
+            moved = self._positions(frame, gnm_file=path, gnm_file_start=5.0)
+            np.testing.assert_allclose(moved - rest, np.tile(rows[row], (len(rest), 1)),
+                                       atol=1e-5, err_msg=f"frame {frame}")
+
+    def test_gnm_file_values_add_to_the_parameters(self):
+        identity = np.zeros(self.model.identity_dim)
+        identity[0] = 1.0
+        path = self._npz(identity=identity, translation=[0.1, 0.0, 0.0])
+        expected = self._positions(
+            head_components=2, head_enable0=1, head_enable1=1,
+            head_val0=1.0, head_val1=0.5, translation=(0.15, 0.0, 0.0))
+        actual = self._positions(
+            gnm_file=path, head_components=2, head_enable0=1, head_enable1=1,
+            head_val0=0.0, head_val1=0.5, translation=(0.05, 0.0, 0.0))
+        np.testing.assert_allclose(actual, expected, atol=1e-5)
+
+    def test_pose_tab_rotates_further_than_the_file_pose(self):
+        rotations = np.zeros((self.model.num_joints, 3))
+        rotations[self.head] = [0.0, np.pi / 2, 0.0]
+        path = self._npz(rotations=rotations)
+        quarter_x = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
+        quarter_y = np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
+        expected_rotations = np.zeros((self.model.num_joints, 3))
+        expected_rotations[self.head] = gnm_hda.gnm_common.rotation_matrix_to_axis_angles(
+            quarter_x @ quarter_y)
+        expected = self.model(rotations=expected_rotations)
+        actual = self._positions(gnm_file=path, head_rot=(90.0, 0.0, 0.0))
+        np.testing.assert_allclose(actual, expected, atol=1e-5)
+
+    def test_gnm_file_without_pose_keeps_the_pose_tab_exact(self):
+        path = self._npz(translation=[0.0, 0.0, 0.0])
+        np.testing.assert_array_equal(
+            self._positions(gnm_file=path, head_rot=(10.0, 20.0, 30.0)),
+            self._positions(head_rot=(10.0, 20.0, 30.0)))
+
+    def test_gnm_file_errors(self):
+        dims = self.model.identity_dim
+        for arrays, message in (
+            ({"identities": np.zeros(dims)}, "unknown arrays ['identities']"),
+            ({"identity": np.zeros(dims + 1)}, "identity has shape"),
+            ({"identity": np.zeros((0, dims))}, "identity has shape"),
+            ({"identity": np.zeros((2, dims)), "translation": np.zeros((3, 3))},
+             "different frame counts [2, 3]"),
+            ({"version": "5.0"}, "not GNM Head v3 or v4"),
+        ):
+            path = self._npz(name=f"bad{len(message)}.npz", **arrays)
+            with self.assertRaises(ValueError) as caught:
+                gnm_hda.load_gnm_file(path)
+            self.assertIn(message, str(caught.exception))
+
+    def test_gnm_file_is_reread_when_it_changes(self):
+        path = self._npz(translation=[0.1, 0.0, 0.0])
+        before = gnm_hda.load_gnm_file(path)["translation"][0, 0]
+        self._npz(translation=[0.2, 0.0, 0.0])
+        stat = os.stat(path)
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))
+        after = gnm_hda.load_gnm_file(path)["translation"][0, 0]
+        self.assertAlmostEqual(float(before), 0.1, places=6)
+        self.assertAlmostEqual(float(after), 0.2, places=6)
+
+    def test_openxr_file_uses_fps_to_place_frames(self):
+        hou.setFps(24)
+        path = self._json({"fps": 10, "frames": [
+            {"weights": {"jaw_drop": 0.2}},
+            {"weights": {"jaw_drop": 0.5}},
+            {"weights": {"jaw_drop": 0.9}}]})
+        for frame, weight in ((1.0, 0.2), (3.0, 0.5), (3.6, 0.5), (6.0, 0.9), (100.0, 0.9)):
+            shapes = self._shapes(frame, openxr_file=path)
+            self.assertAlmostEqual(shapes["jaw_drop"], weight, places=6, msg=f"frame {frame}")
+
+    def test_openxr_file_times_count_from_the_first_frame(self):
+        hou.setFps(24)
+        path = self._json({"frames": [
+            {"time": 100.0, "weights": {"eyes_closed_l": 1.0}},
+            {"time": 100.5, "weights": {"eyes_closed_r": 1.0}}]})
+        self.assertEqual(self._shapes(10.0, openxr_file=path, openxr_file_start=10.0),
+                         {"eyes_closed_l": 1.0})
+        self.assertEqual(self._shapes(22.0, openxr_file=path, openxr_file_start=10.0),
+                         {"eyes_closed_r": 1.0})
+
+    def test_openxr_file_adds_to_the_face_shapes(self):
+        path = self._json({"fps": 24, "frames": [{"weights": {"jaw_drop": 0.5}}]})
+        np.testing.assert_allclose(
+            self._positions(openxr_file=path, shape_jaw_drop=0.25),
+            self._positions(shape_jaw_drop=0.75), atol=1e-6)
+
+    def test_openxr_file_errors(self):
+        for doc, message in (
+            ({"fps": 24, "frames": []}, "non-empty frames list"),
+            ([], "non-empty frames list"),
+            ({"fps": 24, "frames": [1]}, "frame 0 is not an object"),
+            ({"frames": [{"weights": {}}]}, "frame 0 has no time"),
+            ({"fps": 24, "frames": [{"weights": {"jaw_open": 1.0}}]},
+             "unknown weight 'jaw_open'"),
+            ({"frames": [{"time": 1.0}, {"time": 1.0}]}, "frame times must increase"),
+        ):
+            path = self._json(doc, name=f"bad{len(message)}.json")
+            with self.assertRaises(ValueError) as caught:
+                gnm_hda.load_openxr_file(path)
+            self.assertIn(message, str(caught.exception))
 
 
 if __name__ == "__main__":
