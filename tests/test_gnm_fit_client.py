@@ -83,8 +83,9 @@ class FitClientTest(unittest.TestCase):
 
     def test_without_a_camera_the_request_has_only_the_frame_count(self):
         self.head.parm("fit_force").set(1)
+        self.head.parm("fit_accurate").set(1)
         self.assertEqual(gnm_fit_client.fit_request(self.head, [5, 6, 7]),
-                         {"frames": 3, "force": True})
+                         {"frames": 3, "force": True, "accurate_tracking": True})
 
     def test_applying_a_result_zeroes_what_adds_to_it(self):
         self.head.parm("semantic_strength").set(0.5)

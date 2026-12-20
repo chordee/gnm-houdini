@@ -54,7 +54,8 @@ def plate_frames(node):
 def fit_request(node, frames):
     """The JSON request for the server: the frame count and, when a camera is
     set, the camera at each Houdini frame in OpenCV's convention."""
-    request = {"frames": len(frames), "force": bool(node.evalParm("fit_force"))}
+    request = {"frames": len(frames), "force": bool(node.evalParm("fit_force")),
+               "accurate_tracking": bool(node.evalParm("fit_accurate"))}
     path = node.evalParm("fit_camera")
     if path:
         camera = node.node(path)

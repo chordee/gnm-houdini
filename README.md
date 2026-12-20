@@ -252,6 +252,12 @@ has been renamed or copied builds a new camera and leaves the old one as it
 was. One undo reverts the fit along with its camera: it removes a camera the
 fit built, or restores the settings of one it updated.
 
+For a video, the face is found and followed with a small landmark model, and
+the fit itself uses the large one. If the fit loses the face or slips in a
+hard shot, with fast motion, occlusion, or a face turned far away, turn on
+`Accurate Tracking`. It follows the face with the large model throughout, as
+GNM's own example does, and takes several times longer.
+
 The server keeps results, so pressing Fit again with the same plate, camera,
 and range returns at once. `Fit Again` fits anew.
 
@@ -360,6 +366,7 @@ The request holds the Houdini camera for each frame of the plate, as `houdini/py
  "world_to_camera": [[[...4 rows of 4...]], ...]}
 ```
 
+- `accurate_tracking`, if true, follows a video's face with the large landmark model, as the Prediction tab's `Accurate Tracking` does.
 - `frames`, if set, uses only the plate's first frames: a video can be longer than the range fitted.
 - The head comes out in the camera's world, the Houdini scene, and lines up with the plate through that camera.
 - The camera may move from frame to frame, but the intrinsics must be the same for every frame.
@@ -369,13 +376,13 @@ The request holds the Houdini camera for each frame of the plate, as `houdini/py
 
 Identical requests come from a cache; add `"force": true` to fit again.
 
-Speed depends on the machine. A photo takes under a minute. A video is much slower, tens of seconds per frame, because landmark detection runs on the CPU for every frame. The container holds about 10 GB of memory while it runs.
+Speed depends on the machine. A photo takes under a minute. A video takes a minute or two to start, then around ten seconds per frame, mostly landmark detection on the CPU. The container holds about 10 GB of memory while it runs.
 
 Tests, from an environment with GNM Prediction, FastAPI, `python-multipart`, and `httpx` installed:
 
 ```sh
 MOCK_MODE=1 python -m unittest discover -s server/tests -p test_server.py  # seconds
-python -m unittest discover -s server/tests -p test_fit.py                 # needs a GPU; about 25 minutes
+python -m unittest discover -s server/tests -p test_fit.py                 # needs a GPU; about 10 minutes
 ```
 
 The HDA's client tests run under hython. Two of them need a running server and are skipped otherwise:

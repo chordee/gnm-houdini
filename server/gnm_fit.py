@@ -45,6 +45,7 @@ HOUDINI_DEFAULT_WORLD_TO_CAMERA = np.diag([1.0, -1.0, -1.0, 1.0])
 @dataclasses.dataclass(frozen=True)
 class Models:
     landmark: landmarks.LandmarkModel
+    tracker: landmarks.LandmarkModel  # GLR edge_xxs, to find and follow the face in videos
     gmr: gmr.GMRModel
     gnm_np: gnm_numpy.GNM
     gnm_jnp: gnm_jax.GNM
@@ -58,6 +59,9 @@ def load_models(litert_threads=4):
         landmark=landmarks.LandmarkModel.from_remote(
             version=version, variant=variant,
             preset=catalog.LandmarkModelPreset.VIT_LARGE, backend_options=options),
+        tracker=landmarks.LandmarkModel.from_remote(
+            version=version, variant=variant,
+            preset=catalog.LandmarkModelPreset.EDGE_XXS, backend_options=options),
         gmr=gmr.GMRModel.from_remote(
             version=version, variant=variant, preset=catalog.GMRModelPreset.VIT_LARGE,
             signature="inference_with_camera_to_image", backend_options=options),
@@ -74,12 +78,15 @@ def default_camera(width, height, frames):
         HOUDINI_DEFAULT_WORLD_TO_CAMERA[None], frames, 0)
 
 
-def fit(models, frames, intrinsics=None, world_to_camera=None):
+def fit(models, frames, intrinsics=None, world_to_camera=None, accurate_tracking=False):
     """Fits one head to `frames` (F, H, W, 3) uint8, seen through the cameras.
 
     `intrinsics` (F, 3, 3) and `world_to_camera` (F, 4, 4) are per frame, and
     the intrinsics must be the same for every frame. Without them, the camera
     is a Houdini camera at the origin and its focal length is fitted too.
+    `accurate_tracking` follows a video's face as GNM's example does, with
+    ViT-L throughout: several times slower, for shots the faster tracking
+    loses.
 
     Returns GNM parameters in the cameras' world, one row per frame, in the
     format the HDA's Files tab reads, and the fitted focal length in pixels.
@@ -119,9 +126,18 @@ def fit(models, frames, intrinsics=None, world_to_camera=None):
         image_processor=image_io.ImageProcessor.from_images(list(frames)),
         camera=camera, camera_sharing=sharing)
     if video:
-        tracker = landmark_tracker.LandmarkTracker(
-            model=models.landmark,
-            detector=sliding_window_detector.SlidingWindowDetector(model=models.landmark))
+        # GNM's video example finds the first face with a sliding window and
+        # tracks with ViT-L. Finding it iteratively and tracking with edge_xxs
+        # was about 3x faster on GNM's sample clips, with no worse a fit: the
+        # dense landmarks the fit uses still come from ViT-L. See issue #20.
+        if accurate_tracking:
+            tracker = landmark_tracker.LandmarkTracker(
+                model=models.landmark,
+                detector=sliding_window_detector.SlidingWindowDetector(model=models.landmark))
+        else:
+            tracker = landmark_tracker.LandmarkTracker(
+                model=models.tracker,
+                detector=iterative_detector.IterativeDetector(model=models.tracker))
         boxes = box_processor.DetectorTrackerBoxProcessor(tracker=tracker)
     else:
         boxes = box_processor.IndependentImageBoxProcessor(

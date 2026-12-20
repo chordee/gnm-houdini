@@ -58,6 +58,7 @@ class FitRequest(BaseModel):
     image_size: Optional[list[int]] = None
     intrinsics: Optional[list] = None
     world_to_camera: Optional[list] = None
+    accurate_tracking: bool = False  # video only: GNM's slower ViT-L tracking
     force: bool = False
 
 
@@ -151,14 +152,15 @@ def _mock_fit(frames):
     }, None
 
 
-def _run_fit(frames, intrinsics, world_to_camera, out_path):
+def _run_fit(frames, intrinsics, world_to_camera, accurate_tracking, out_path):
     if MOCK_MODE:
         result, _ = _mock_fit(frames)
         # A real fit keeps a known focal length, or starts from max(width, height).
         focal = float(intrinsics[0, 0, 0] if intrinsics is not None else max(frames.shape[1:3]))
     else:
         import gnm_fit
-        result, focal = gnm_fit.fit(_models, frames, intrinsics, world_to_camera)
+        result, focal = gnm_fit.fit(
+            _models, frames, intrinsics, world_to_camera, accurate_tracking)
     # The .npz goes last, so an .npz always has its .json.
     meta = {"frames": len(frames), "focal_length": focal, "created": time.time()}
     _replace(out_path.with_suffix(".json"), lambda path: path.write_text(json.dumps(meta, indent=2)))
@@ -211,14 +213,16 @@ async def fit(plate: list[UploadFile] = File(...), request: str = Form("{}")) ->
                      "image_size": [int(frames.shape[2]), int(frames.shape[1])]}
     out_path = OUTPUT_DIR / f"{_cache_key(files, fit_request)}.npz"
     task = asyncio.create_task(_run_job(
-        job_id, frames, intrinsics, world_to_camera, out_path, fit_request.force))
+        job_id, frames, intrinsics, world_to_camera, fit_request.accurate_tracking, out_path,
+        fit_request.force))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     log.info("[JOB] %s queued, %d frames", job_id[:8], len(frames))
     return job_status(job_id)
 
 
-async def _run_job(job_id, frames, intrinsics, world_to_camera, out_path, force):
+async def _run_job(job_id, frames, intrinsics, world_to_camera, accurate_tracking, out_path,
+                   force):
     job = _jobs[job_id]
     try:
         if not force and out_path.exists():
@@ -233,7 +237,7 @@ async def _run_job(job_id, frames, intrinsics, world_to_camera, out_path, force)
                 return
             job["status"] = "running"
             focal = await asyncio.to_thread(
-                _run_fit, frames, intrinsics, world_to_camera, out_path)
+                _run_fit, frames, intrinsics, world_to_camera, accurate_tracking, out_path)
         if job["status"] != "cancelled":
             _finish(job, status="done", npz_path=str(out_path), cached=False, focal_length=focal)
     except Exception as exc:  # a job must not stay queued or running
