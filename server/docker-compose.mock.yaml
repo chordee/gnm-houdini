@@ -1,0 +1,7 @@
+# Mock mode: no models and no GPU reservation, so it starts on a machine
+# without NVIDIA's container runtime. Pass it after docker-compose.yaml.
+services:
+  gnm-prediction:
+    environment:
+      - MOCK_MODE=1
+    deploy: !reset {}

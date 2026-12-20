@@ -19,6 +19,7 @@ A personal research and development project that brings [GNM Head](https://githu
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
 - **`tests/test_gnm_hda.py`** — unit tests runnable under hython.
+- **`server/`** — a GNM Prediction server in Docker, which fits heads to photos and videos through known Houdini cameras. The HDA does not use it yet (see Prediction server, under Development).
 
 GNM itself is an external, read-only dependency: this repository contains no model code or data, and imports GNM from a separate clone via `PYTHONPATH`.
 
@@ -287,6 +288,52 @@ Run the tests:
 
 ```
 hython -m unittest discover -s tests -v
+```
+
+### Prediction server
+
+`server/` holds a server for [GNM Prediction](https://github.com/google/GNM/tree/main/gnm/prediction), which fits GNM Head to a photo or a video. It runs in Docker, outside Houdini, because Prediction needs TensorFlow Lite, JAX, and CUDA. The HDA does not call it yet: that is the next step of [#16](https://github.com/chordee/gnm-houdini/issues/16).
+
+It needs Docker with NVIDIA GPU support. The image is about 5 GB, and the models, about 3.4 GB, download into a volume on first start.
+
+```sh
+cd server
+docker compose up -d --build       # the first start takes a few minutes
+curl http://localhost:8002/health  # answers once the models are loaded
+```
+
+`docker compose -f docker-compose.yaml -f docker-compose.mock.yaml up -d --build` starts it without models or a GPU, and without NVIDIA's container runtime. It then returns neutral parameters, one row per frame.
+
+| Endpoint | |
+| :--- | :--- |
+| `POST /fit` | Multipart. `plate`: one photo, one video, or an image sequence, one file per frame, in order. `request`: JSON, below. Returns a job. |
+| `GET /jobs/{id}` | `queued`, `running`, `done`, `failed`, or `cancelled`, with the fitted focal length in pixels. |
+| `POST /jobs/{id}/cancel` | A running fit cannot be stopped. It finishes and is cached for identical requests, but the cancelled job does not report it. |
+| `GET /jobs/{id}/download` | The result: a GNM parameter file, as in [Reading parameters from files](#reading-parameters-from-files), one row per frame. |
+
+The request holds the Houdini camera for each frame of the plate, as `houdini/python/gnm_camera.py` writes it with `opencv_camera(camera, frame)`:
+
+```json
+{"image_size": [1920, 1080],
+ "intrinsics": [[[fx, 0, cx], [0, fy, cy], [0, 0, 1]], ...],
+ "world_to_camera": [[[...4 rows of 4...]], ...]}
+```
+
+- The head comes out in the camera's world, the Houdini scene, and lines up with the plate through that camera.
+- The camera may move from frame to frame, but the intrinsics must be the same for every frame.
+- `image_size` must be the plate's size in pixels.
+- The plate should be undistorted, since the camera has no lens distortion.
+- Without a camera, the request is `{}`. The camera is then a Houdini camera at the origin, and the focal length is fitted too.
+
+Identical requests come from a cache; add `"force": true` to fit again.
+
+Speed depends on the machine. A photo takes under a minute. A video is much slower, tens of seconds per frame, because landmark detection runs on the CPU for every frame. The container holds about 10 GB of memory while it runs.
+
+Tests, from an environment with GNM Prediction, FastAPI, `python-multipart`, and `httpx` installed:
+
+```sh
+MOCK_MODE=1 python -m unittest discover -s server/tests -p test_server.py  # seconds
+python -m unittest discover -s server/tests -p test_fit.py                 # needs a GPU; about 25 minutes
 ```
 
 ---
