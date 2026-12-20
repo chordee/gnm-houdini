@@ -1,0 +1,212 @@
+"""The Prediction tab of gnm_head: sends a plate and the Houdini camera to the
+GNM Prediction server (server/ in this repository) and reads the fitted head
+back through the Files tab."""
+
+import json
+import os
+import pathlib
+import threading
+import time
+
+import hou
+import requests
+
+import gnm_camera
+
+VIDEO_SUFFIXES = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
+# Values that add to the file's head and pull it off the plate.
+GENERATORS = (
+    ("strength", "Identity Strength"),
+    ("exp_strength", "Exp Strength"),
+    ("semantic_strength", "Identity Semantic Strength"),
+    ("semantic_expression_strength", "Expression Semantic Strength"),
+)
+
+
+def plate_frames(node):
+    """Returns the plate's files and the Houdini frame of each plate frame.
+
+    Plate frame 0 is at the first frame of Frame Range. A photo uses only that
+    frame; a video or an image sequence covers the whole range.
+    """
+    pattern = node.parm("fit_plate").unexpandedString()
+    if not pattern:
+        raise ValueError("Choose a plate: a photo, a video, or an image sequence.")
+    start, end = node.evalParmTuple("fit_range")
+    if end < start:
+        raise ValueError(f"Frame Range ends at {end}, before it starts at {start}.")
+    frames = list(range(start, end + 1))
+    if pathlib.PurePath(pattern).suffix.lower() in VIDEO_SUFFIXES:
+        paths = [hou.text.expandString(pattern)]
+    else:
+        paths = [hou.text.expandStringAtFrame(pattern, frame) for frame in frames]
+        if len(set(paths)) == 1:
+            paths, frames = paths[:1], frames[:1]
+    missing = [path for path in paths if not os.path.isfile(path)]
+    if missing:
+        raise ValueError(f"{len(missing)} plate file(s) not found, such as {missing[0]}.")
+    return paths, frames
+
+
+def fit_request(node, frames):
+    """The JSON request for the server: the frame count and, when a camera is
+    set, the camera at each Houdini frame in OpenCV's convention."""
+    request = {"frames": len(frames), "force": bool(node.evalParm("fit_force"))}
+    path = node.evalParm("fit_camera")
+    if path:
+        camera = node.node(path)
+        if camera is None:
+            raise ValueError(f"Camera {path} not found.")
+        cameras = [gnm_camera.opencv_camera(camera, frame) for frame in frames]
+        request.update(
+            image_size=[int(size) for size in cameras[0]["image_size"]],
+            intrinsics=[c["intrinsics"].tolist() for c in cameras],
+            world_to_camera=[c["world_to_camera"].tolist() for c in cameras])
+    return request
+
+
+def submit(url, paths, request):
+    """Uploads the plate and returns the job id."""
+    handles = [open(path, "rb") for path in paths]
+    try:
+        files = [("plate", (os.path.basename(path), handle))
+                 for path, handle in zip(paths, handles)]
+        response = requests.post(
+            f"{url}/fit", files=files, data={"request": json.dumps(request)}, timeout=600)
+    finally:
+        for handle in handles:
+            handle.close()
+    if response.status_code == 422:
+        raise ValueError(response.json()["detail"])
+    response.raise_for_status()
+    return response.json()["job_id"]
+
+
+def wait(url, job_id, keep_waiting, interval=2.0):
+    """Polls the job until it ends and returns its status, or returns None
+    once `keep_waiting(status)` returns False."""
+    while True:
+        response = requests.get(f"{url}/jobs/{job_id}", timeout=30)
+        response.raise_for_status()
+        status = response.json()
+        if status["status"] not in ("queued", "running"):
+            return status
+        if not keep_waiting(status):
+            return None
+        time.sleep(interval)
+
+
+def download(url, job_id, folder):
+    """Saves the job's result in `folder` and returns its file name."""
+    os.makedirs(folder, exist_ok=True)
+    name = f"gnm_fit_{job_id[:8]}.npz"
+    with requests.get(f"{url}/jobs/{job_id}/download", timeout=600, stream=True) as response:
+        response.raise_for_status()
+        with open(os.path.join(folder, name), "wb") as handle:
+            for chunk in response.iter_content(chunk_size=1 << 20):
+                handle.write(chunk)
+    return name
+
+
+def apply_result(node, path, start):
+    """Points GNM File at the result, at `start`, and zeroes what would add to
+    it. Returns the labels of what was zeroed or cleared. One undo step."""
+    changed = []
+    with hou.undos.group("GNM Fit"):
+        node.parm("gnm_file").set(path)
+        node.parm("gnm_file_start").set(start)
+        for name, label in GENERATORS:
+            if node.evalParm(name):
+                node.parm(name).set(0.0)
+                changed.append(label)
+        if node.evalParm("openxr_file"):
+            node.parm("openxr_file").set("")
+            changed.append("OpenXR File")
+    return changed
+
+
+def _server(node):
+    return node.evalParm("fit_server").rstrip("/")
+
+
+def _message(text, error=False):
+    severity = hou.severityType.Error if error else hou.severityType.Message
+    hou.ui.displayMessage(text, severity=severity, title="GNM Fit")
+
+
+def fit(node):
+    """The Fit button: sends the job, then follows it on a thread."""
+    url = _server(node)
+    try:
+        paths, frames = plate_frames(node)
+        job_id = submit(url, paths, fit_request(node, frames))
+    except (ValueError, OSError, requests.RequestException) as exc:
+        node.parm("fit_status").set(f"Error: {exc}")
+        _message(str(exc), error=True)
+        return
+    node.parm("fit_job").set(job_id)
+    node.parm("fit_status").set(f"Queued, {len(frames)} frame(s)")
+    folder = node.parm("fit_output").unexpandedString().rstrip("/")
+    threading.Thread(
+        target=_follow, args=(node, url, job_id, frames[0], folder,
+                              hou.text.expandString(folder)),
+        daemon=True).start()
+
+
+def _follow(node, url, job_id, start, folder, expanded_folder):
+    # HOM is not thread-safe, so every node access runs on the main thread.
+    import hdefereval
+
+    def on_main(function, *args):
+        return hdefereval.executeInMainThreadWithResult(function, *args)
+
+    def current():
+        return node.evalParm("fit_job") == job_id
+
+    def report(text):
+        if current():
+            node.parm("fit_status").set(text)
+
+    def keep_waiting(status):
+        on_main(report, f"{status['status'].capitalize()}, {status['elapsed']:.0f} s")
+        return on_main(current)
+
+    try:
+        status = wait(url, job_id, keep_waiting)
+        if status is None or not on_main(current):
+            return
+        if status["status"] != "done":
+            on_main(report, f"{status['status'].capitalize()}: {status.get('error') or ''}")
+            if status["status"] == "failed":
+                hdefereval.executeDeferred(_message, status.get("error") or "Fit failed.", True)
+            return
+        name = download(url, job_id, expanded_folder)
+    except Exception as exc:  # the thread must report, whatever went wrong
+        on_main(report, f"Error: {exc}")
+        hdefereval.executeDeferred(_message, str(exc), True)
+        return
+
+    def finish():
+        changed = apply_result(node, f"{folder}/{name}", start)
+        node.parm("fit_job").set("")
+        cached = " (cached)" if status.get("cached") else ""
+        node.parm("fit_status").set(f"Done, {status['elapsed']:.0f} s{cached}")
+        text = f"Fitted {status['frames']} frame(s) into GNM File."
+        if changed:
+            text += "\n\nSet to 0 or cleared, since they add to the fit: " + ", ".join(changed) + "."
+        return text
+
+    hdefereval.executeDeferred(_message, on_main(finish))
+
+
+def cancel(node):
+    """The Cancel button."""
+    job_id = node.evalParm("fit_job")
+    if not job_id:
+        return
+    node.parm("fit_job").set("")
+    node.parm("fit_status").set("Cancelled")
+    try:
+        requests.post(f"{_server(node)}/jobs/{job_id}/cancel", timeout=30)
+    except requests.RequestException as exc:
+        _message(f"The server did not take the cancel: {exc}", error=True)

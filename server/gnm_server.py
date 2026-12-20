@@ -54,6 +54,7 @@ app = FastAPI(title="GNM Prediction server", lifespan=lifespan)
 
 
 class FitRequest(BaseModel):
+    frames: Optional[int] = None  # use only the plate's first frames
     image_size: Optional[list[int]] = None
     intrinsics: Optional[list] = None
     world_to_camera: Optional[list] = None
@@ -194,6 +195,11 @@ async def fit(plate: list[UploadFile] = File(...), request: str = Form("{}")) ->
         fit_request = FitRequest.model_validate_json(request)
         files = [(upload.filename or "", await upload.read()) for upload in plate]
         frames = await asyncio.to_thread(_plate_frames, files)
+        if fit_request.frames is not None:
+            if not 0 < fit_request.frames <= len(frames):
+                raise ValueError(
+                    f"The plate has {len(frames)} frames, so it cannot give {fit_request.frames}.")
+            frames = frames[:fit_request.frames]
         intrinsics, world_to_camera = _cameras(fit_request, frames)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

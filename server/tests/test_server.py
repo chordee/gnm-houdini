@@ -86,6 +86,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(job["frames"], 3)
         self.assertEqual(self._download(job["job_id"])["expression"].shape, (3, 383))
 
+    def test_frames_keeps_the_first_frames_of_the_plate(self):
+        images = [(f"frame_{i:04d}.png", _png(value=20 + i)) for i in range(3)]
+        job = self._wait(self._submit(images, {**_camera(2), "frames": 2})["job_id"])
+        self.assertEqual(self._download(job["job_id"])["expression"].shape, (2, 383))
+        detail = self._submit(images, {"frames": 4}, expect=422)["detail"]
+        self.assertIn("The plate has 3 frames, so it cannot give 4", detail)
+
     def test_plate_without_a_camera(self):
         job = self._wait(self._submit([("photo.png", _png(value=2))])["job_id"])
         self.assertEqual(job["status"], "done")
