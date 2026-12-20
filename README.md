@@ -369,13 +369,13 @@ The request holds the Houdini camera for each frame of the plate, as `houdini/py
 
 Identical requests come from a cache; add `"force": true` to fit again.
 
-Speed depends on the machine. A photo takes under a minute. A video is much slower, tens of seconds per frame, because landmark detection runs on the CPU for every frame. The container holds about 10 GB of memory while it runs.
+Speed depends on the machine. A photo takes under a minute. A video takes a minute or two to start, then around ten seconds per frame, mostly landmark detection on the CPU. The container holds about 10 GB of memory while it runs.
 
 Tests, from an environment with GNM Prediction, FastAPI, `python-multipart`, and `httpx` installed:
 
 ```sh
 MOCK_MODE=1 python -m unittest discover -s server/tests -p test_server.py  # seconds
-python -m unittest discover -s server/tests -p test_fit.py                 # needs a GPU; about 25 minutes
+python -m unittest discover -s server/tests -p test_fit.py                 # needs a GPU; about 10 minutes
 ```
 
 The HDA's client tests run under hython. Two of them need a running server and are skipped otherwise:

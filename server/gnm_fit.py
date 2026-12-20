@@ -31,7 +31,6 @@ from gnm.prediction.predictors import gmr
 from gnm.prediction.predictors import landmarks
 from gnm.prediction.predictors.backends import tflite
 from gnm.prediction.predictors.detectors import iterative_detector
-from gnm.prediction.predictors.detectors import sliding_window_detector
 from gnm.prediction.predictors.trackers import landmark_tracker
 from gnm.shape import gnm_jax
 from gnm.shape import gnm_numpy
@@ -45,6 +44,7 @@ HOUDINI_DEFAULT_WORLD_TO_CAMERA = np.diag([1.0, -1.0, -1.0, 1.0])
 @dataclasses.dataclass(frozen=True)
 class Models:
     landmark: landmarks.LandmarkModel
+    tracker: landmarks.LandmarkModel  # GLR edge_xxs, to find and follow the face in videos
     gmr: gmr.GMRModel
     gnm_np: gnm_numpy.GNM
     gnm_jnp: gnm_jax.GNM
@@ -58,6 +58,9 @@ def load_models(litert_threads=4):
         landmark=landmarks.LandmarkModel.from_remote(
             version=version, variant=variant,
             preset=catalog.LandmarkModelPreset.VIT_LARGE, backend_options=options),
+        tracker=landmarks.LandmarkModel.from_remote(
+            version=version, variant=variant,
+            preset=catalog.LandmarkModelPreset.EDGE_XXS, backend_options=options),
         gmr=gmr.GMRModel.from_remote(
             version=version, variant=variant, preset=catalog.GMRModelPreset.VIT_LARGE,
             signature="inference_with_camera_to_image", backend_options=options),
@@ -119,9 +122,13 @@ def fit(models, frames, intrinsics=None, world_to_camera=None):
         image_processor=image_io.ImageProcessor.from_images(list(frames)),
         camera=camera, camera_sharing=sharing)
     if video:
+        # GNM's video example finds the first face with a sliding window and
+        # tracks with ViT-L. Finding it iteratively and tracking with edge_xxs
+        # was about 3x faster on GNM's sample clips, with no worse a fit: the
+        # dense landmarks the fit uses still come from ViT-L. See issue #20.
         tracker = landmark_tracker.LandmarkTracker(
-            model=models.landmark,
-            detector=sliding_window_detector.SlidingWindowDetector(model=models.landmark))
+            model=models.tracker,
+            detector=iterative_detector.IterativeDetector(model=models.tracker))
         boxes = box_processor.DetectorTrackerBoxProcessor(tracker=tracker)
     else:
         boxes = box_processor.IndependentImageBoxProcessor(
