@@ -228,7 +228,8 @@ on the [Prediction server](#prediction-server), which has to be running.
    yet. The plate should be undistorted.
 2. Set `Camera` to the camera that shot it, such as a matchmoved camera. Its
    resolution must be the plate's. The camera may move, but its focal length
-   must not change. Leave `Camera` empty to have one estimated (see below).
+   must not change. The head's object may move and turn too, but not scale.
+   Leave `Camera` empty to have one estimated (see below).
 3. Set `Frame Range`. The plate's first frame is at the range's first frame,
    and each later frame is the next Houdini frame, as in the Files tab. A
    photo uses only the first frame. A video should be at the scene's frame
@@ -239,17 +240,20 @@ on the [Prediction server](#prediction-server), which has to be running.
 The result is saved in `Download Folder` and fills in GNM File and its Start
 Frame on the Files tab. Identity Strength, Exp Strength, both Semantic
 Strengths, and the OpenXR file would add to the fitted head and pull it off the
-plate, so Fit sets them to 0 or clears them, and says which. One undo puts
-them back.
+plate, so Fit sets them to 0 or clears them on every frame, removing any keys
+or expressions, and says which. It changes only this node, even where one of
+them references another parameter. One undo puts them back. If a parameter Fit
+would change is locked, Fit changes nothing and says which.
 
 Without a camera, the fit assumes one at the origin of the head's object,
-looking down -z, and estimates only its focal length. Fit then builds that
+looking down -z, and estimates only its focal lengths, horizontal and
+vertical. Fit then builds that
 camera next to the head's object, as `<object>_<node>_fit_camera`, parented to
-the object, with the plate's resolution, the estimated focal length, and the plate
-as its background. Look through it to check the fit. Fitting the same head again
+the object, with the plate's resolution, the estimated focal length, a pixel
+aspect ratio for the vertical one, and the plate as its background. Look through it to check the fit. Fitting the same head again
 updates the camera it built, even if the camera has been renamed. A head that
-has been renamed or copied builds a new camera and leaves the old one as it
-was. One undo reverts the fit along with its camera: it removes a camera the
+has been renamed or copied, or a new head at the same path, builds a new camera
+and leaves the old one as it was. One undo reverts the fit along with its camera: it removes a camera the
 fit built, or restores the settings of one it updated.
 
 For a video, the face is found and followed with a small landmark model, and
@@ -353,7 +357,7 @@ curl http://localhost:8002/health  # answers once the models are loaded
 | Endpoint | |
 | :--- | :--- |
 | `POST /fit` | Multipart. `plate`: one photo, one video, or an image sequence, one file per frame, in order. `request`: JSON, below. Returns a job. |
-| `GET /jobs/{id}` | `queued`, `running`, `done`, `failed`, or `cancelled`, with the plate's `image_size` and the fitted `focal_length` in pixels. |
+| `GET /jobs/{id}` | `queued`, `running`, `done`, `failed`, or `cancelled`, with the plate's `image_size` and the fitted `focal_length` as `[fx, fy]` in pixels. |
 | `POST /jobs/{id}/cancel` | A running fit cannot be stopped. It finishes and is cached for identical requests, but the cancelled job does not report it. |
 | `GET /jobs/{id}/download` | The result: a GNM parameter file, as in [Reading parameters from files](#reading-parameters-from-files), one row per frame. |
 

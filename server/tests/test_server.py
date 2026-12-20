@@ -74,7 +74,7 @@ class ServerTest(unittest.TestCase):
     def test_photo_with_a_camera_gives_one_row(self):
         job = self._wait(self._submit([("photo.png", _png(value=1))], _camera(1))["job_id"])
         self.assertEqual((job["status"], job["frames"], job["cached"], job["focal_length"]),
-                         ("done", 1, False, 80.0))
+                         ("done", 1, False, [80.0, 80.0]))
         result = self._download(job["job_id"])
         self.assertEqual({name: result[name].shape for name in result.files},
                          {"identity": (1, 253), "expression": (1, 383), "rotations": (1, 4, 3),
@@ -97,7 +97,7 @@ class ServerTest(unittest.TestCase):
     def test_plate_without_a_camera(self):
         job = self._wait(self._submit([("photo.png", _png(value=2))])["job_id"])
         self.assertEqual((job["status"], job["image_size"], job["focal_length"]),
-                         ("done", [64, 48], 64.0))
+                         ("done", [64, 48], [64.0, 64.0]))
 
     def test_identical_requests_come_from_the_cache_unless_forced(self):
         images, camera = [("photo.png", _png(value=3))], _camera(1)
@@ -129,9 +129,9 @@ class ServerTest(unittest.TestCase):
     def test_a_request_waiting_for_an_identical_fit_uses_its_result(self):
         mock_fit = self.server._mock_fit
 
-        def slow_fit(frames):
+        def slow_fit(frames, intrinsics):
             time.sleep(0.5)
-            return mock_fit(frames)
+            return mock_fit(frames, intrinsics)
 
         self.server._mock_fit = slow_fit
         try:
@@ -147,8 +147,8 @@ class ServerTest(unittest.TestCase):
     def test_a_failed_write_leaves_no_partial_files(self):
         mock_fit = self.server._mock_fit
 
-        def unsavable_fit(frames):
-            result, focal = mock_fit(frames)
+        def unsavable_fit(frames, intrinsics):
+            result, focal = mock_fit(frames, intrinsics)
             return {**result, "identity": (row for row in result["identity"])}, focal
 
         self.server._mock_fit = unsavable_fit
@@ -158,6 +158,39 @@ class ServerTest(unittest.TestCase):
             self.server._mock_fit = mock_fit
         self.assertEqual(job["status"], "failed")
         self.assertEqual(list(pathlib.Path(self.output.name).glob("*.partial.*")), [])
+
+    def test_each_job_keeps_its_own_result_and_the_cache_stays_whole(self):
+        mock_fit, runs = self.server._mock_fit, []
+
+        def numbered_fit(frames, intrinsics):
+            # Each run's focal length and translation carry its number.
+            runs.append(len(runs) + 1)
+            result, _ = mock_fit(frames, intrinsics)
+            result["translation"][:] = runs[-1]
+            if runs[-1] == 2:
+                result["identity"] = (row for row in result["identity"])  # cannot be saved
+            return result, [float(runs[-1])] * 2
+
+        def number(job_id):
+            return float(self._download(job_id)["translation"][0, 0])
+
+        images, camera = [("photo.png", _png(value=6))], _camera(1)
+        self.server._mock_fit = numbered_fit
+        try:
+            first = self._wait(self._submit(images, camera)["job_id"])
+            failed = self._wait(self._submit(images, {**camera, "force": True})["job_id"])
+            cached = self._wait(self._submit(images, camera)["job_id"])
+            third = self._wait(self._submit(images, {**camera, "force": True})["job_id"])
+            cached_again = self._wait(self._submit(images, camera)["job_id"])
+        finally:
+            self.server._mock_fit = mock_fit
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual((cached["focal_length"][0], number(cached["job_id"])), (1.0, 1.0),
+                         "a failed forced fit leaves the cache as it was")
+        self.assertEqual((cached_again["focal_length"][0], number(cached_again["job_id"])),
+                         (3.0, 3.0), "metadata and result change together")
+        self.assertEqual((number(first["job_id"]), number(third["job_id"])), (1.0, 3.0),
+                         "an earlier job's download is not overwritten")
 
     def test_unknown_jobs_and_unfinished_downloads(self):
         self.assertEqual(self.client.get("/jobs/nope").status_code, 404)

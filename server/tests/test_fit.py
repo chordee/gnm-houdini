@@ -27,6 +27,17 @@ def _rigid(rx, ry, rz, translation):
     return transform
 
 
+class CameraMotionTest(unittest.TestCase):
+
+    def test_a_small_move_far_from_the_origin_counts(self):
+        still = np.repeat(np.eye(4)[None], 2, 0)
+        still[:, 0, 3] = 1000.0
+        moved = still.copy()
+        moved[1, 0, 3] = 1000.005
+        self.assertFalse(gnm_fit.camera_moves(still))
+        self.assertTrue(gnm_fit.camera_moves(moved))
+
+
 class FitTest(unittest.TestCase):
 
     @classmethod
@@ -114,7 +125,7 @@ class FitTest(unittest.TestCase):
     def test_known_focal_length_stays_fixed(self):
         intrinsics, world_to_camera = self._camera(self.photo)
         _, focal = gnm_fit.fit(self.models, self.photo, intrinsics, world_to_camera)
-        self.assertAlmostEqual(focal, intrinsics[0, 0, 0], places=3)
+        np.testing.assert_allclose(focal, [intrinsics[0, 0, 0], intrinsics[0, 1, 1]], rtol=1e-6)
 
     def test_without_a_camera_the_head_is_upright_in_front_of_the_origin(self):
         result, focal = gnm_fit.fit(self.models, self.photo)
@@ -123,7 +134,8 @@ class FitTest(unittest.TestCase):
         chin_side = vertices[vertices[:, 1].argmin()]
         self.assertLess(vertices.mean(0)[2], -0.1, "the head is down -z, in front of the camera")
         self.assertGreater(crown[1] - chin_side[1], 0.2, "the head is upright")
-        self.assertGreater(focal, 0.0)
+        self.assertEqual(len(focal), 2)
+        self.assertGreater(min(focal), 0.0)
 
 
 if __name__ == "__main__":
