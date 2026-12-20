@@ -154,6 +154,11 @@ def _prediction_folder():
         string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Directory,
         help="Where fitted results are saved."))
     tab.addParmTemplate(hou.ToggleParmTemplate(
+        "fit_accurate", "Accurate Tracking", default_value=False,
+        help="For a video, follow the face with the larger landmark model, as GNM's"
+             " own example does. Several times slower; use it when the default"
+             " tracking loses the face or the fit slips."))
+    tab.addParmTemplate(hou.ToggleParmTemplate(
         "fit_force", "Fit Again", default_value=False,
         help="Fit even when the server has a result for the same request."))
     tab.addParmTemplate(hou.ButtonParmTemplate(

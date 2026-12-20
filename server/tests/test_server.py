@@ -105,8 +105,9 @@ class ServerTest(unittest.TestCase):
         second = self._wait(self._submit(images, camera)["job_id"])
         forced = self._wait(self._submit(images, {**camera, "force": True})["job_id"])
         moved = self._wait(self._submit(images, _camera(1, focal=90.0))["job_id"])
-        self.assertEqual([job["cached"] for job in (first, second, forced, moved)],
-                         [False, True, False, False])
+        accurate = self._wait(self._submit(images, {**camera, "accurate_tracking": True})["job_id"])
+        self.assertEqual([job["cached"] for job in (first, second, forced, moved, accurate)],
+                         [False, True, False, False, False])
 
     def test_requests_that_do_not_match_the_plate_are_rejected(self):
         two = [("a.png", _png()), ("b.png", _png())]
