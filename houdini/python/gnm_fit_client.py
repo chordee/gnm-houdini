@@ -126,6 +126,40 @@ def apply_result(node, path, start):
     return changed
 
 
+def estimated_camera(node, focal_length, image_size, plate):
+    """Builds, or updates, the camera a fit without one assumed: at the origin
+    of the head's object, looking down -z, with the plate's resolution and the
+    fitted focal length in pixels. Returns the camera."""
+    width, height = image_size
+    head_object = node.creator()
+    name = f"{node.name()}_fit_camera"
+    camera = head_object.parent().node(name)
+    if camera is None or camera.type().name() != "cam":
+        camera = head_object.parent().createNode("cam", name)
+    camera.setFirstInput(head_object)
+    camera.moveToGoodPosition()
+    for parm in ("tx", "ty", "tz", "rx", "ry", "rz", "winx", "winy"):
+        camera.parm(parm).deleteAllKeyframes()
+        camera.parm(parm).set(0.0)
+    camera.parmTuple("res").set((width, height))
+    camera.parm("aspect").set(1.0)
+    camera.parm("winsizex").set(1.0)
+    camera.parm("winsizey").set(1.0)
+    camera.parm("projection").set("perspective")
+    # Houdini projects with focal / aperture, so only their ratio matters.
+    camera.parm("focal").deleteAllKeyframes()
+    camera.parm("focal").set(focal_length * camera.evalParm("aperture") / width)
+    camera.parm("vm_background").set(plate)
+    return camera
+
+
+def _note(node, name, value):
+    """Sets Status or the hidden job id. They record progress, not edits, so
+    they stay out of the undo history."""
+    with hou.undos.disabler():
+        node.parm(name).set(value)
+
+
 def _server(node):
     return node.evalParm("fit_server").rstrip("/")
 
@@ -151,23 +185,24 @@ def fit(node):
         paths, frames = plate_frames(node)
         request = fit_request(node, frames)
     except ValueError as exc:
-        node.parm("fit_status").set(f"Error: {exc}")
+        _note(node, "fit_status", f"Error: {exc}")
         _message(str(exc), error=True)
         return
     # Holds fit_job until the server names the job. Cancel or a newer Fit
     # replaces it, and the thread then cancels what it sent.
+    plate = node.parm("fit_plate").unexpandedString() if "intrinsics" not in request else None
     ticket = f"sending-{uuid.uuid4().hex[:8]}"
-    node.parm("fit_job").set(ticket)
-    node.parm("fit_status").set(f"Sending {len(paths)} file(s)")
+    _note(node, "fit_job", ticket)
+    _note(node, "fit_status", f"Sending {len(paths)} file(s)")
     folder = node.parm("fit_output").unexpandedString().rstrip("/")
     threading.Thread(
         target=_follow,
-        args=(node, _server(node), ticket, paths, request, frames[0], folder,
+        args=(node, _server(node), ticket, paths, request, frames[0], plate, folder,
               hou.text.expandString(folder)),
         daemon=True).start()
 
 
-def _follow(node, url, ticket, paths, request, start, folder, expanded_folder):
+def _follow(node, url, ticket, paths, request, start, plate, folder, expanded_folder):
     # HOM is not thread-safe, so every node access runs on the main thread.
     import hdefereval
 
@@ -181,18 +216,18 @@ def _follow(node, url, ticket, paths, request, start, folder, expanded_folder):
 
     def report(text):
         if current():
-            node.parm("fit_status").set(text)
+            _note(node, "fit_status", text)
 
     def fail(text):
         if current():
-            node.parm("fit_status").set(f"Error: {text}")
-            node.parm("fit_job").set("")
+            _note(node, "fit_status", f"Error: {text}")
+            _note(node, "fit_job", "")
             hdefereval.executeDeferred(_message, text, True)
 
     def claim(job_id):
         if not current():
             return False
-        node.parm("fit_job").set(job_id)
+        _note(node, "fit_job", job_id)
         owner[0] = job_id
         return True
 
@@ -220,13 +255,21 @@ def _follow(node, url, ticket, paths, request, start, folder, expanded_folder):
     def finish():
         if not current():  # cancelled, or a newer Fit, while downloading
             return None
-        changed = apply_result(node, result_path(folder, expanded_folder, name), start)
-        node.parm("fit_job").set("")
+        with hou.undos.group("GNM Fit"):
+            changed = apply_result(node, result_path(folder, expanded_folder, name), start)
+            camera = None
+            if plate is not None:
+                camera = estimated_camera(
+                    node, status["focal_length"], status["image_size"], plate)
+        _note(node, "fit_job", "")
         cached = " (cached)" if status.get("cached") else ""
-        node.parm("fit_status").set(f"Done, {status['elapsed']:.0f} s{cached}")
+        _note(node, "fit_status", f"Done, {status['elapsed']:.0f} s{cached}")
         text = f"Fitted {status['frames']} frame(s) into GNM File."
         if changed:
             text += "\n\nSet to 0 or cleared, since they add to the fit: " + ", ".join(changed) + "."
+        if camera is not None:
+            text += (f"\n\nWith no camera set, the fit assumed {camera.path()}, focal length"
+                     f" {camera.evalParm('focal'):.1f} mm. Look through it to check the fit.")
         return text
 
     text = on_main(finish)
@@ -248,8 +291,8 @@ def cancel(node):
     job_id = node.evalParm("fit_job")
     if not job_id:
         return
-    node.parm("fit_job").set("")
-    node.parm("fit_status").set("Cancelled")
+    _note(node, "fit_job", "")
+    _note(node, "fit_status", "Cancelled")
     if not job_id.startswith("sending-"):
         threading.Thread(
             target=_cancel_on_server, args=(_server(node), job_id), daemon=True).start()

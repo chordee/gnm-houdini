@@ -65,6 +65,7 @@ class JobStatus(BaseModel):
     job_id: str
     status: str  # queued | running | done | failed | cancelled
     frames: Optional[int] = None
+    image_size: Optional[list[int]] = None  # the plate's width and height
     focal_length: Optional[float] = None
     error: Optional[str] = None
     elapsed: Optional[float] = None
@@ -152,7 +153,9 @@ def _mock_fit(frames):
 
 def _run_fit(frames, intrinsics, world_to_camera, out_path):
     if MOCK_MODE:
-        result, focal = _mock_fit(frames)
+        result, _ = _mock_fit(frames)
+        # A real fit keeps a known focal length, or starts from max(width, height).
+        focal = float(intrinsics[0, 0, 0] if intrinsics is not None else max(frames.shape[1:3]))
     else:
         import gnm_fit
         result, focal = gnm_fit.fit(_models, frames, intrinsics, world_to_camera)
@@ -204,7 +207,8 @@ async def fit(plate: list[UploadFile] = File(...), request: str = Form("{}")) ->
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     job_id = uuid.uuid4().hex
-    _jobs[job_id] = {"status": "queued", "started_at": time.monotonic(), "frames": len(frames)}
+    _jobs[job_id] = {"status": "queued", "started_at": time.monotonic(), "frames": len(frames),
+                     "image_size": [int(frames.shape[2]), int(frames.shape[1])]}
     out_path = OUTPUT_DIR / f"{_cache_key(files, fit_request)}.npz"
     task = asyncio.create_task(_run_job(
         job_id, frames, intrinsics, world_to_camera, out_path, fit_request.force))
@@ -245,7 +249,7 @@ def job_status(job_id: str) -> JobStatus:
     job = _jobs[job_id]
     elapsed = job.get("elapsed", round(time.monotonic() - job["started_at"], 1))
     return JobStatus(job_id=job_id, status=job["status"], frames=job.get("frames"),
-                     focal_length=job.get("focal_length"), error=job.get("error"),
+                     image_size=job.get("image_size"), focal_length=job.get("focal_length"), error=job.get("error"),
                      elapsed=elapsed, cached=job.get("cached"))
 
 

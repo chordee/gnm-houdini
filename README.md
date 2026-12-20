@@ -228,8 +228,7 @@ on the [Prediction server](#prediction-server), which has to be running.
    yet. The plate should be undistorted.
 2. Set `Camera` to the camera that shot it, such as a matchmoved camera. Its
    resolution must be the plate's. The camera may move, but its focal length
-   must not change. Leave `Camera` empty to have one estimated: the head then
-   sits in front of the origin, looking down -z.
+   must not change. Leave `Camera` empty to have one estimated (see below).
 3. Set `Frame Range`. The plate's first frame is at the range's first frame,
    and each later frame is the next Houdini frame, as in the Files tab. A
    photo uses only the first frame. A video should be at the scene's frame
@@ -242,6 +241,13 @@ Frame on the Files tab. Identity Strength, Exp Strength, both Semantic
 Strengths, and the OpenXR file would add to the fitted head and pull it off the
 plate, so Fit sets them to 0 or clears them, and says which. One undo puts
 them back.
+
+Without a camera, the fit assumes one at the origin of the head's object,
+looking down -z, and estimates only its focal length. Fit then builds that
+camera next to the head's object, as `<node name>_fit_camera`, parented to the
+object, with the plate's resolution, the estimated focal length, and the plate
+as its background. Look through it to check the fit. Fitting again updates the
+same camera, and the same undo removes it.
 
 The server keeps results, so pressing Fit again with the same plate, camera,
 and range returns at once. `Fit Again` fits anew.
@@ -338,7 +344,7 @@ curl http://localhost:8002/health  # answers once the models are loaded
 | Endpoint | |
 | :--- | :--- |
 | `POST /fit` | Multipart. `plate`: one photo, one video, or an image sequence, one file per frame, in order. `request`: JSON, below. Returns a job. |
-| `GET /jobs/{id}` | `queued`, `running`, `done`, `failed`, or `cancelled`, with the fitted focal length in pixels. |
+| `GET /jobs/{id}` | `queued`, `running`, `done`, `failed`, or `cancelled`, with the plate's `image_size` and the fitted `focal_length` in pixels. |
 | `POST /jobs/{id}/cancel` | A running fit cannot be stopped. It finishes and is cached for identical requests, but the cancelled job does not report it. |
 | `GET /jobs/{id}/download` | The result: a GNM parameter file, as in [Reading parameters from files](#reading-parameters-from-files), one row per frame. |
 

@@ -121,12 +121,14 @@ class FitClientTest(unittest.TestCase):
             gnm_fit_client.submit(SERVER, paths, {**gnm_fit_client.fit_request(
                 self.head, [5, 6]), "image_size": [10, 10]})
 
-    def _press_fit(self, **replacements):
-        """Presses Fit with hdefereval's calls run in place, since it exists
-        only in graphical Houdini, and waits for the thread. Returns the
-        messages shown and the jobs cancelled on the server."""
+    def _press_fit(self, camera=True, **replacements):
+        """Presses Fit and waits for its thread, standing in for hdefereval,
+        which exists only in graphical Houdini. Returns the messages shown and
+        the jobs cancelled on the server."""
+        import queue
         import sys
         import threading
+        import time
         import types
         from unittest import mock
         from PIL import Image
@@ -134,13 +136,26 @@ class FitClientTest(unittest.TestCase):
             os.path.join(self.folder.name, "photo.png"))
         folder = self.folder.name.replace("\\", "/")
         self.head.parm("fit_plate").set(folder + "/photo.png")
-        self.head.parm("fit_camera").set(self._camera().path())
+        if camera:
+            self.head.parm("fit_camera").set(self._camera().path())
         self.head.parm("fit_server").set(SERVER or "http://unused")
         self.head.parm("fit_output").set(folder + "/results")
         self.head.parm("fit_force").set(1)
+        # Like hdefereval, run the thread's calls on this, the main thread:
+        # HOM, and undo groups in particular, work only there.
+        calls = queue.Queue()
+
+        def in_main(function, *args):
+            answer = queue.Queue()
+            calls.put((function, args, answer))
+            failed, value = answer.get()
+            if failed:
+                raise value
+            return value
+
         main_thread = types.SimpleNamespace(
-            executeInMainThreadWithResult=lambda function, *args: function(*args),
-            executeDeferred=lambda function, *args: function(*args))
+            executeInMainThreadWithResult=in_main,
+            executeDeferred=lambda function, *args: calls.put((function, args, None)))
         messages, cancelled = [], []
         replacements.update(
             _message=lambda text, error=False: messages.append((text, error)),
@@ -149,8 +164,22 @@ class FitClientTest(unittest.TestCase):
                 mock.patch.multiple(gnm_fit_client, **replacements):
             before = set(threading.enumerate())
             gnm_fit_client.fit(self.head)
-            for thread in set(threading.enumerate()) - before:
-                thread.join(timeout=30)
+            workers = set(threading.enumerate()) - before
+            deadline = time.monotonic() + 30
+            while (any(w.is_alive() for w in workers) or not calls.empty()) \
+                    and time.monotonic() < deadline:
+                try:
+                    function, args, answer = calls.get(timeout=0.05)
+                except queue.Empty:
+                    continue
+                try:
+                    value = (False, function(*args))
+                except Exception as exc:
+                    value = (True, exc)
+                if answer is not None:
+                    answer.put(value)
+                elif value[0]:
+                    raise value[1]
         return messages, cancelled
 
     @unittest.skipUnless(SERVER, "set GNM_SERVER_URL to a running server")
@@ -164,6 +193,38 @@ class FitClientTest(unittest.TestCase):
         self.assertEqual(self.head.evalParm("fit_job"), "")
         self.assertTrue(self.head.evalParm("fit_status").startswith("Done"))
         self.assertEqual(len(self.head.geometry().points()), 17821)
+        hou.undos.performUndo()
+        self.assertEqual((self.head.evalParm("gnm_file"), self.head.evalParm("strength")), ("", 1.0),
+                         "one undo reverts the fit, and Status updates are not undo steps")
+
+    def test_the_estimated_camera_projects_as_the_fit_assumed(self):
+        self.geo.parmTuple("t").set((1.0, 2.0, 3.0))
+        camera = gnm_fit_client.estimated_camera(self.head, 500.0, (384, 480), "$HIP/plate.jpg")
+        self.addCleanup(camera.destroy)
+        converted = gnm_camera.opencv_camera(camera, 1)
+        np.testing.assert_allclose(
+            converted["intrinsics"], [[500.0, 0.0, 192.0], [0.0, 500.0, 240.0], [0.0, 0.0, 1.0]])
+        # At the head object's origin, looking down -z, so the head's own
+        # coordinates are what the fit's camera saw.
+        expected = np.diag([1.0, -1.0, -1.0, 1.0])
+        expected[:3, 3] = -np.diag([1.0, -1.0, -1.0]) @ [1.0, 2.0, 3.0]
+        np.testing.assert_allclose(converted["world_to_camera"], expected, atol=1e-9)
+        self.assertEqual(camera.parm("vm_background").unexpandedString(), "$HIP/plate.jpg")
+        again = gnm_fit_client.estimated_camera(self.head, 600.0, (384, 480), "$HIP/plate.jpg")
+        self.assertEqual(again, camera, "a second fit updates the same camera")
+        self.assertAlmostEqual(gnm_camera.opencv_camera(camera, 1)["intrinsics"][0, 0], 600.0)
+
+    @unittest.skipUnless(SERVER, "set GNM_SERVER_URL to a running server")
+    def test_a_fit_without_a_camera_builds_one(self):
+        messages, _ = self._press_fit(camera=False)
+        camera = self.geo.parent().node("gnm_head1_fit_camera")
+        self.assertIsNotNone(camera, messages)
+        self.assertIn(f"assumed {camera.path()}", messages[0][0])
+        self.assertEqual(camera.evalParmTuple("res"), (64, 48))
+        self.assertAlmostEqual(gnm_camera.opencv_camera(camera, 5)["intrinsics"][0, 0], 64.0, places=4)
+        hou.undos.performUndo()
+        self.assertIsNone(self.geo.parent().node("gnm_head1_fit_camera"), "one undo removes it")
+        self.assertEqual(self.head.evalParm("gnm_file"), "")
 
     def test_cancel_while_sending_cancels_the_job_once_it_is_named(self):
         def submit(url, paths, request):
