@@ -12,7 +12,7 @@ except ImportError as exc:
     raise ImportError(
         "Cannot import GNM. Check that the GNM_REPO and GNM_HOUDINI environment"
         " variables point at your GNM clone and this repository, that the clone"
-        " is at commit cc75869 or later, and that the pure-Python deps are installed"
+        " is at commit 029b771 or later, and that the pure-Python deps are installed"
         " into deps/ (see README, Installation)."
     ) from exc
 
@@ -86,7 +86,7 @@ CORNER_ORDER = [0, 3, 2, 1]
 def _load_model(variant):
     try:
         return gnm_numpy.GNM.from_remote(
-            version=gnm_numpy.GNMMajorVersion.V3, variant=variant)
+            version=gnm_numpy.GNMMajorVersion.V4, variant=variant)
     except Exception as exc:
         raise RuntimeError(
             f"Failed to load the GNM {variant} model data. GNM downloads it on first"
@@ -141,6 +141,8 @@ def expression_from_seed(model, seed, strength):
 
 @functools.cache
 def _sampler(sampler_class):
+    # GNM bundles semantic decoders for v3 only. They fit v4, whose identity
+    # and expression bases are the same as v3's.
     return sampler_class.from_local(gnm_numpy.GNMMajorVersion.V3)
 
 

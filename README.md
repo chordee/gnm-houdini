@@ -48,7 +48,7 @@ GNM itself is an external, read-only dependency: this repository contains no mod
 ## Requirements
 
 - Houdini 22 — tested with 22.0.429 (bundled Python 3.13, numpy 2.3). Houdini 21 does not work: GNM needs Python 3.12 or newer, and Houdini 21 bundles 3.11.
-- A clone of GNM: https://github.com/google/GNM — tested with commit `d696aaa` (2026-12-16). The oldest commit that works with the semantic sampler is `cc75869` (2026-12-14).
+- A clone of GNM: https://github.com/google/GNM — tested with commit `90ba15b` (2026-12-19). The oldest commit that works is `029b771` (2026-12-17), the first with GNM Head v4.
 
 The commands below call `hython`, Houdini's bundled Python interpreter. It lives
 in Houdini's `bin/` directory — either add that directory to your `PATH` or
@@ -88,7 +88,7 @@ replace `hython` with its full path.
 
    If you skip this step, the first cook downloads the main model, and the
    first use of a face shape downloads the second file. GNM caches them as
-   `v3_0/gnm_head.npz` and `v3_0/gnm_openxr_head.npz` in `GNM_CACHE_DIR` if
+   `v4_0/gnm_head.npz` and `v4_0/gnm_openxr_head.npz` in `GNM_CACHE_DIR` if
    that variable is set, otherwise in `$XDG_CACHE_HOME/gnm/models` or
    `~/.cache/gnm/models`. For a machine without network access, copy the files
    to the same location there.

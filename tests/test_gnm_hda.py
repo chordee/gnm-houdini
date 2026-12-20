@@ -283,8 +283,26 @@ class GnmHdaTest(unittest.TestCase):
 
     def _openxr_model(self):
         return gnm_hda.gnm_numpy.GNM.from_remote(
-            version=gnm_hda.gnm_numpy.GNMMajorVersion.V3,
+            version=gnm_hda.gnm_numpy.GNMMajorVersion.V4,
             variant=gnm_hda.gnm_numpy.GNMVariant.OPENXR_HEAD)
+
+    def test_models_are_v4(self):
+        for model in (self.model, gnm_hda._load_model(gnm_hda.gnm_numpy.GNMVariant.OPENXR_HEAD)):
+            self.assertEqual(model.version, "4.0")
+
+    def test_pose_rotates_about_world_axes(self):
+        # GNM can read rotations in per-bone frames. That would change what
+        # the Pose parameters mean.
+        from gnm.shape import gnm_common
+        degrees = (20.0, 40.0, -10.0)
+        head = list(self.model.joint_names).index("head")
+        on_head = np.asarray(self.model.skinning_weights)[head] > 0.999
+        pivot = np.asarray(self.model.joint_positions_bind_pose(
+            np.zeros(self.model.identity_dim, dtype=np.float32)))[head]
+        rest = self._positions().reshape(-1, 3)[on_head]
+        posed = self._positions(head_rot=degrees).reshape(-1, 3)[on_head]
+        matrix = np.asarray(gnm_common.axis_angle_to_rotation_matrix(np.deg2rad(degrees)))
+        np.testing.assert_allclose(posed, (rest - pivot) @ matrix.T + pivot, atol=1e-3)
 
     def test_face_shapes_cover_every_openxr_expression_once(self):
         names = [name for names in gnm_hda.FACE_SHAPES.values() for name in names]
