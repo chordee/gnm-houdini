@@ -1,0 +1,552 @@
+{
+ "fps": 30,
+ "frames": [
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {
+    "eyes_closed_l": 0.1667,
+    "eyes_closed_r": 0.1667
+   }
+  },
+  {
+   "weights": {
+    "eyes_closed_l": 0.5833,
+    "eyes_closed_r": 0.5833
+   }
+  },
+  {
+   "weights": {
+    "eyes_closed_l": 1.0,
+    "eyes_closed_r": 1.0
+   }
+  },
+  {
+   "weights": {
+    "eyes_closed_l": 0.5833,
+    "eyes_closed_r": 0.5833
+   }
+  },
+  {
+   "weights": {
+    "eyes_closed_l": 0.1667,
+    "eyes_closed_r": 0.1667
+   }
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {}
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.0119
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.0469
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.1025
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.175
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.2594
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.35
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.4406
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.525
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.5975
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.6531
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.6881
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.7
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.7
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.7
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.7
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.7
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.7
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.7
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.6881,
+    "lip_corner_puller_l": 0.0109,
+    "lip_corner_puller_r": 0.0109,
+    "cheek_raiser_l": 0.0066,
+    "cheek_raiser_r": 0.0066
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.6531,
+    "lip_corner_puller_l": 0.0432,
+    "lip_corner_puller_r": 0.0432,
+    "cheek_raiser_l": 0.0259,
+    "cheek_raiser_r": 0.0259
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.5975,
+    "lip_corner_puller_l": 0.0955,
+    "lip_corner_puller_r": 0.0955,
+    "cheek_raiser_l": 0.0573,
+    "cheek_raiser_r": 0.0573
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.525,
+    "lip_corner_puller_l": 0.1654,
+    "lip_corner_puller_r": 0.1654,
+    "cheek_raiser_l": 0.0993,
+    "cheek_raiser_r": 0.0993
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.4406,
+    "lip_corner_puller_l": 0.25,
+    "lip_corner_puller_r": 0.25,
+    "cheek_raiser_l": 0.15,
+    "cheek_raiser_r": 0.15
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.35,
+    "lip_corner_puller_l": 0.3455,
+    "lip_corner_puller_r": 0.3455,
+    "cheek_raiser_l": 0.2073,
+    "cheek_raiser_r": 0.2073
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.2594,
+    "lip_corner_puller_l": 0.4477,
+    "lip_corner_puller_r": 0.4477,
+    "cheek_raiser_l": 0.2686,
+    "cheek_raiser_r": 0.2686
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.175,
+    "lip_corner_puller_l": 0.5523,
+    "lip_corner_puller_r": 0.5523,
+    "cheek_raiser_l": 0.3314,
+    "cheek_raiser_r": 0.3314
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.1025,
+    "lip_corner_puller_l": 0.6545,
+    "lip_corner_puller_r": 0.6545,
+    "cheek_raiser_l": 0.3927,
+    "cheek_raiser_r": 0.3927
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.0469,
+    "lip_corner_puller_l": 0.75,
+    "lip_corner_puller_r": 0.75,
+    "cheek_raiser_l": 0.45,
+    "cheek_raiser_r": 0.45
+   }
+  },
+  {
+   "weights": {
+    "jaw_drop": 0.0119,
+    "lip_corner_puller_l": 0.8346,
+    "lip_corner_puller_r": 0.8346,
+    "cheek_raiser_l": 0.5007,
+    "cheek_raiser_r": 0.5007
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 0.9045,
+    "lip_corner_puller_r": 0.9045,
+    "cheek_raiser_l": 0.5427,
+    "cheek_raiser_r": 0.5427
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 0.9568,
+    "lip_corner_puller_r": 0.9568,
+    "cheek_raiser_l": 0.5741,
+    "cheek_raiser_r": 0.5741
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 0.9891,
+    "lip_corner_puller_r": 0.9891,
+    "cheek_raiser_l": 0.5934,
+    "cheek_raiser_r": 0.5934
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "eyes_closed_l": 0.1667,
+    "eyes_closed_r": 0.1667,
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "eyes_closed_l": 0.5833,
+    "eyes_closed_r": 0.5833,
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "eyes_closed_l": 1.0,
+    "eyes_closed_r": 1.0,
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "eyes_closed_l": 0.5833,
+    "eyes_closed_r": 0.5833,
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "eyes_closed_l": 0.1667,
+    "eyes_closed_r": 0.1667,
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  },
+  {
+   "weights": {
+    "lip_corner_puller_l": 1.0,
+    "lip_corner_puller_r": 1.0,
+    "cheek_raiser_l": 0.6,
+    "cheek_raiser_r": 0.6
+   }
+  }
+ ]
+}

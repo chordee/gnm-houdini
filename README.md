@@ -158,6 +158,16 @@ the nearest sample, without interpolation. Before the first sample and after
 the last one, the head holds that sample. The node reads a file again when it
 changes on disk.
 
+To try it, load the sample files in `examples/`:
+
+- `gnm_sample.npz` — 72 frames. A face goes from neutral to happy to
+  surprise while the head turns and the eyes follow. Set `Strength` on the
+  Identity tab to 0 to see the file's face.
+- `openxr_sample.json` — 3 seconds at 30 fps: blinks at 0.8 and 2.4 seconds,
+  the jaw opens from 1 to 2 seconds, and a smile starts at 1.6 seconds.
+
+`examples/make_samples.py` writes both files.
+
 **GNM parameters (`.npz`).** A NumPy archive with any of these arrays:
 
 | Array | Shape | Meaning |
