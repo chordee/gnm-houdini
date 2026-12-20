@@ -73,7 +73,8 @@ class ServerTest(unittest.TestCase):
 
     def test_photo_with_a_camera_gives_one_row(self):
         job = self._wait(self._submit([("photo.png", _png(value=1))], _camera(1))["job_id"])
-        self.assertEqual((job["status"], job["frames"], job["cached"]), ("done", 1, False))
+        self.assertEqual((job["status"], job["frames"], job["cached"], job["focal_length"]),
+                         ("done", 1, False, 80.0))
         result = self._download(job["job_id"])
         self.assertEqual({name: result[name].shape for name in result.files},
                          {"identity": (1, 253), "expression": (1, 383), "rotations": (1, 4, 3),
@@ -95,7 +96,8 @@ class ServerTest(unittest.TestCase):
 
     def test_plate_without_a_camera(self):
         job = self._wait(self._submit([("photo.png", _png(value=2))])["job_id"])
-        self.assertEqual(job["status"], "done")
+        self.assertEqual((job["status"], job["image_size"], job["focal_length"]),
+                         ("done", [64, 48], 64.0))
 
     def test_identical_requests_come_from_the_cache_unless_forced(self):
         images, camera = [("photo.png", _png(value=3))], _camera(1)
