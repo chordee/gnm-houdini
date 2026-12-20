@@ -247,8 +247,9 @@ looking down -z, and estimates only its focal length. Fit then builds that
 camera next to the head's object, as `<object>_<node>_fit_camera`, parented to
 the object, with the plate's resolution, the estimated focal length, and the plate
 as its background. Look through it to check the fit. Fitting the same head again
-updates the camera it built, even if the camera has been renamed. One undo
-removes it along with the fit.
+updates the camera it built, even if the camera has been renamed. A head that
+has been renamed or copied builds a new camera and leaves the old one as it
+was. One undo removes the camera along with the fit.
 
 The server keeps results, so pressing Fit again with the same plate, camera,
 and range returns at once. `Fit Again` fits anew.
