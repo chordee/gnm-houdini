@@ -249,7 +249,8 @@ the object, with the plate's resolution, the estimated focal length, and the pla
 as its background. Look through it to check the fit. Fitting the same head again
 updates the camera it built, even if the camera has been renamed. A head that
 has been renamed or copied builds a new camera and leaves the old one as it
-was. One undo removes the camera along with the fit.
+was. One undo reverts the fit along with its camera: it removes a camera the
+fit built, or restores the settings of one it updated.
 
 The server keeps results, so pressing Fit again with the same plate, camera,
 and range returns at once. `Fit Again` fits anew.
