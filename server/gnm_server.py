@@ -30,7 +30,7 @@ MOCK_MODE = os.environ.get("MOCK_MODE", "1") == "1"
 LITERT_THREADS = int(os.environ.get("GNM_LITERT_THREADS", "4"))
 VIDEO_SUFFIXES = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 # Part of every cache key, so results from older fitting code are not reused.
-FIT_VERSION = "2"
+FIT_VERSION = "3"
 
 _jobs: dict[str, dict] = {}
 _models = None
@@ -67,7 +67,7 @@ class JobStatus(BaseModel):
     status: str  # queued | running | done | failed | cancelled
     frames: Optional[int] = None
     image_size: Optional[list[int]] = None  # the plate's width and height
-    focal_length: Optional[float] = None
+    focal_length: Optional[list[float]] = None  # fx and fy, in pixels
     error: Optional[str] = None
     elapsed: Optional[float] = None
     cached: Optional[bool] = None
@@ -142,30 +142,38 @@ def _cache_key(files, request):
     return digest.hexdigest()
 
 
-def _mock_fit(frames):
+def _mock_fit(frames, intrinsics):
     count = len(frames)
+    # A real fit keeps known focal lengths, or starts from max(width, height).
+    if intrinsics is not None:
+        focal = [float(intrinsics[0, 0, 0]), float(intrinsics[0, 1, 1])]
+    else:
+        focal = [float(max(frames.shape[1:3]))] * 2
     return {
         "identity": np.zeros((1, 253), np.float32),
         "expression": np.zeros((count, 383), np.float32),
         "rotations": np.zeros((count, 4, 3), np.float32),
         "translation": np.zeros((count, 3), np.float32),
-    }, None
+    }, focal
 
 
-def _run_fit(frames, intrinsics, world_to_camera, accurate_tracking, out_path):
+def _run_fit(frames, intrinsics, world_to_camera, accurate_tracking, entry, job_id):
+    """Fits, writes the result to a file of its own, then points the cache
+    entry at it. Returns the result's path and focal lengths."""
     if MOCK_MODE:
-        result, _ = _mock_fit(frames)
-        # A real fit keeps a known focal length, or starts from max(width, height).
-        focal = float(intrinsics[0, 0, 0] if intrinsics is not None else max(frames.shape[1:3]))
+        result, focal = _mock_fit(frames, intrinsics)
     else:
         import gnm_fit
         result, focal = gnm_fit.fit(
             _models, frames, intrinsics, world_to_camera, accurate_tracking)
-    # The .npz goes last, so an .npz always has its .json.
-    meta = {"frames": len(frames), "focal_length": focal, "created": time.time()}
-    _replace(out_path.with_suffix(".json"), lambda path: path.write_text(json.dumps(meta, indent=2)))
-    _replace(out_path, lambda path: np.savez(path, version="4.0", **result))
-    return focal
+    # Results are never overwritten, so a job's download stays its own, and the
+    # entry names its result with the metadata that belongs to it.
+    npz_path = entry.with_name(f"{entry.stem}-{job_id}.npz")
+    _replace(npz_path, lambda path: np.savez(path, version="4.0", **result))
+    meta = {"npz": npz_path.name, "frames": len(frames), "focal_length": focal,
+            "created": time.time()}
+    _replace(entry, lambda path: path.write_text(json.dumps(meta, indent=2)))
+    return npz_path, focal
 
 
 def _replace(path, write):
@@ -179,9 +187,16 @@ def _replace(path, write):
         partial.unlink(missing_ok=True)
 
 
-def _finish_from_cache(job, out_path):
-    meta = json.loads(out_path.with_suffix(".json").read_text())
-    _finish(job, status="done", npz_path=str(out_path), cached=True,
+def _cached(entry):
+    """The cache entry's metadata, if it names a result that exists."""
+    if not entry.exists():
+        return None
+    meta = json.loads(entry.read_text())
+    return meta if (OUTPUT_DIR / meta["npz"]).exists() else None
+
+
+def _finish_from_cache(job, meta):
+    _finish(job, status="done", npz_path=str(OUTPUT_DIR / meta["npz"]), cached=True,
             focal_length=meta["focal_length"])
 
 
@@ -211,9 +226,9 @@ async def fit(plate: list[UploadFile] = File(...), request: str = Form("{}")) ->
     job_id = uuid.uuid4().hex
     _jobs[job_id] = {"status": "queued", "started_at": time.monotonic(), "frames": len(frames),
                      "image_size": [int(frames.shape[2]), int(frames.shape[1])]}
-    out_path = OUTPUT_DIR / f"{_cache_key(files, fit_request)}.npz"
+    entry = OUTPUT_DIR / f"{_cache_key(files, fit_request)}.json"
     task = asyncio.create_task(_run_job(
-        job_id, frames, intrinsics, world_to_camera, fit_request.accurate_tracking, out_path,
+        job_id, frames, intrinsics, world_to_camera, fit_request.accurate_tracking, entry,
         fit_request.force))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
@@ -221,25 +236,25 @@ async def fit(plate: list[UploadFile] = File(...), request: str = Form("{}")) ->
     return job_status(job_id)
 
 
-async def _run_job(job_id, frames, intrinsics, world_to_camera, accurate_tracking, out_path,
+async def _run_job(job_id, frames, intrinsics, world_to_camera, accurate_tracking, entry,
                    force):
     job = _jobs[job_id]
     try:
-        if not force and out_path.exists():
-            _finish_from_cache(job, out_path)
+        if not force and (meta := _cached(entry)):
+            _finish_from_cache(job, meta)
             return
         async with _fit_lock:  # one fit at a time on the GPU
             if job["status"] == "cancelled":
                 return
             # An identical request may have finished while this one waited.
-            if not force and out_path.exists():
-                _finish_from_cache(job, out_path)
+            if not force and (meta := _cached(entry)):
+                _finish_from_cache(job, meta)
                 return
             job["status"] = "running"
-            focal = await asyncio.to_thread(
-                _run_fit, frames, intrinsics, world_to_camera, accurate_tracking, out_path)
+            npz_path, focal = await asyncio.to_thread(
+                _run_fit, frames, intrinsics, world_to_camera, accurate_tracking, entry, job_id)
         if job["status"] != "cancelled":
-            _finish(job, status="done", npz_path=str(out_path), cached=False, focal_length=focal)
+            _finish(job, status="done", npz_path=str(npz_path), cached=False, focal_length=focal)
     except Exception as exc:  # a job must not stay queued or running
         log.exception("[FAIL] %s", job_id[:8])
         if job["status"] != "cancelled":

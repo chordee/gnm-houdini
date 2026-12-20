@@ -6,6 +6,7 @@ package provides PYTHONPATH and hpath, like a real user session.
 
 import json
 import os
+import sys
 import tempfile
 
 import numpy as np
@@ -30,6 +31,9 @@ EXPECTED_TOP_PARMS = {
 
 
 def main():
+    if not __debug__:
+        sys.exit("verify_hda checks with assert, which Python skips under -O or"
+                 " PYTHONOPTIMIZE. Run it without them.")
     geo_node = hou.node("/obj").createNode("geo", "verify")
     head = geo_node.createNode("gnm::gnm_head::1.0")
 
@@ -73,6 +77,14 @@ def main():
 
     head.parm("head_enable0").set(1)
     head.parm("head_val0").set(0.0)
+    size = gnm_hda.group_slices(gnm_hda.get_model().identity_names)["head"]
+    size = size.stop - size.start
+    head.parm("head_components").set(size + 1)
+    head.cook(force=True)
+    warnings = [w for n in [head, *head.allSubChildren()] for w in n.warnings()]
+    assert any(f"model has only {size}" in w for w in warnings), (
+        f"no warning for {size + 1} Head components: {warnings}")
+    head.parm("head_components").set(1)
     head.parmTuple("translation").set((0.25, 0.0, 0.0))
     head.cook(force=True)
     moved_pos = np.array(head.geometry().pointFloatAttribValues("P")).reshape(-1, 3)

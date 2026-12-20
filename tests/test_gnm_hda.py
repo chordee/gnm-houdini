@@ -240,6 +240,8 @@ class GnmHdaTest(unittest.TestCase):
                          {"tongue": {31: -1.0}, "pupils": {0: 0.5}})
         self.assertEqual(params["seed"], 1)
         self.assertEqual(params["exp_strength"], 0.5)
+        self.assertEqual(params["warnings"], [
+            "tongue_components is 999, but the model has only 32. Entries 32 and up do nothing."])
 
     def test_read_params_pose_degrees_to_radians(self):
         node = FakeNode({
@@ -674,6 +676,10 @@ class FileInputTest(unittest.TestCase):
              "frame 0 has a jaw_drop weight that is not a finite number"),
             ({"fps": 24, "frames": [{"weights": {"jaw_drop": "1"}}]},
              "frame 0 has a jaw_drop weight that is not a finite number"),
+            ({"fps": 24, "frames": [{"weights": {"jaw_drop": True}}]},
+             "frame 0 has a jaw_drop weight that is not a finite number"),
+            ({"frames": [{"time": True}]}, "frame 0 has a time that is not a finite number"),
+            ({"fps": True, "frames": [{"weights": {}}]}, "fps must be a positive number"),
         ):
             path = self._json(doc, name=f"bad{len(message)}.json")
             with self.assertRaises(ValueError) as caught:

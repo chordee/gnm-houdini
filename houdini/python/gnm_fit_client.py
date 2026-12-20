@@ -11,11 +11,16 @@ import time
 import uuid
 
 import hou
+import numpy as np
 import requests
 
 import gnm_camera
 
+# The estimated camera records its head's path and a token kept on the head.
+# Both must match, so a renamed, copied, or replacement head gets a new camera.
 CAMERA_OWNER = "gnm_fit_head"
+CAMERA_TOKEN = "gnm_fit_token"
+UNDO_LABEL = "GNM Fit"
 VIDEO_SUFFIXES = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 # Values that add to the file's head and pull it off the plate.
 GENERATORS = (
@@ -62,11 +67,28 @@ def fit_request(node, frames):
         if camera is None:
             raise ValueError(f"Camera {path} not found.")
         cameras = [gnm_camera.opencv_camera(camera, frame) for frame in frames]
+        # The head is built in its object's space, so the fit must see the
+        # camera from there too.
+        head_object = node.creator()
         request.update(
             image_size=[int(size) for size in cameras[0]["image_size"]],
             intrinsics=[c["intrinsics"].tolist() for c in cameras],
-            world_to_camera=[c["world_to_camera"].tolist() for c in cameras])
+            world_to_camera=[(c["world_to_camera"] @ object_to_world(head_object, frame)).tolist()
+                             for c, frame in zip(cameras, frames)])
     return request
+
+
+def object_to_world(obj, frame):
+    """The object's world transform at `frame`, for column vectors. Only a move
+    and a turn are allowed: the fitted head has a fixed size in meters."""
+    matrix = np.asarray(obj.worldTransformAtTime(hou.frameToTime(frame)).asTupleOfTuples()).T
+    rotation = matrix[:3, :3]
+    if (not np.allclose(rotation.T @ rotation, np.eye(3), rtol=0, atol=1e-6)
+            or np.linalg.det(rotation) < 0):
+        raise ValueError(
+            f"{obj.path()} is scaled, sheared, or mirrored at frame {frame}. The fitted head"
+            " has a fixed size, so the head's object may only move and turn.")
+    return matrix
 
 
 def submit(url, paths, request):
@@ -112,52 +134,74 @@ def download(url, job_id, folder):
     return name
 
 
-def apply_result(node, path, start):
-    """Points GNM File at the result, at `start`, and zeroes what would add to
-    it. Returns the labels of what was zeroed or cleared. One undo step."""
-    changed = []
-    with hou.undos.group("GNM Fit"):
-        node.parm("gnm_file").set(path)
-        node.parm("gnm_file_start").set(start)
-        for name, label in GENERATORS:
-            if node.evalParm(name):
-                node.parm(name).set(0.0)
-                changed.append(label)
-        if node.evalParm("openxr_file"):
-            node.parm("openxr_file").set("")
-            changed.append("OpenXR File")
-    return changed
+def _assign(parm, value):
+    """Sets the parameter itself, as a constant. Its keys and expressions go
+    first: a channel reference is an expression, and set() would follow it
+    and change the source parameter instead."""
+    parm.deleteAllKeyframes()
+    parm.set(value)
 
 
-def estimated_camera(node, focal_length, image_size, plate):
+def apply_fit(node, path, start, estimate=None):
+    """Points GNM File at the result at `start` and zeroes what would add to
+    it, on every frame. With `estimate`, the (focal lengths, image size,
+    plate) of a fit without a camera, it also builds or updates the camera
+    that fit assumed. It is one undo step, and undone again if any part
+    fails. Returns the labels of what was zeroed or cleared, and the camera."""
+    plan = [(node.parm("gnm_file"), path, None), (node.parm("gnm_file_start"), start, None)]
+    for name, label in GENERATORS:
+        parm = node.parm(name)
+        if parm.keyframes() or parm.eval():
+            plan.append((parm, 0.0, label))
+    openxr = node.parm("openxr_file")
+    if openxr.keyframes() or openxr.unexpandedString():
+        plan.append((openxr, "", "OpenXR File"))
+    locked = [parm.name() for parm, _, _ in plan if parm.isLocked()]
+    if locked:
+        raise ValueError(f"Fit cannot change locked parameters: {', '.join(locked)}.")
+    try:
+        with hou.undos.group(UNDO_LABEL):
+            for parm, value, _ in plan:
+                _assign(parm, value)
+            camera = estimated_camera(node, *estimate) if estimate else None
+    except Exception:
+        if hou.undos.undoLabels()[:1] == (UNDO_LABEL,):
+            hou.undos.performUndo()
+        raise
+    return [label for _, _, label in plan if label], camera
+
+
+def estimated_camera(node, focal_lengths, image_size, plate):
     """Builds, or updates, the camera a fit without one assumed: at the origin
     of the head's object, looking down -z, with the plate's resolution and the
-    fitted focal length in pixels. Returns the camera."""
+    fitted focal lengths (fx, fy) in pixels. Returns the camera."""
     width, height = image_size
+    focal_x, focal_y = focal_lengths
     head_object = node.creator()
     network = head_object.parent()
-    # The camera records its head in user data. Its name is only a label, so
-    # a taken name or a similar path does not lead to another head's camera.
+    token = node.userData(CAMERA_TOKEN)
+    if token is None:
+        token = uuid.uuid4().hex
+        node.setUserData(CAMERA_TOKEN, token)
     camera = next((child for child in network.children()
                    if child.type().name() == "cam"
-                   and child.userData(CAMERA_OWNER) == node.path()), None)
+                   and child.userData(CAMERA_OWNER) == node.path()
+                   and child.userData(CAMERA_TOKEN) == token), None)
     if camera is None:
         camera = network.createNode("cam", f"{head_object.name()}_{node.name()}_fit_camera")
         camera.setUserData(CAMERA_OWNER, node.path())
+        camera.setUserData(CAMERA_TOKEN, token)
     camera.setFirstInput(head_object)
     camera.moveToGoodPosition()
     for parm in ("tx", "ty", "tz", "rx", "ry", "rz", "winx", "winy"):
-        camera.parm(parm).deleteAllKeyframes()
-        camera.parm(parm).set(0.0)
-    camera.parmTuple("res").set((width, height))
-    camera.parm("aspect").set(1.0)
-    camera.parm("winsizex").set(1.0)
-    camera.parm("winsizey").set(1.0)
-    camera.parm("projection").set("perspective")
+        _assign(camera.parm(parm), 0.0)
+    for parm, value in (("resx", width), ("resy", height), ("winsizex", 1.0),
+                        ("winsizey", 1.0), ("aspect", focal_y / focal_x)):
+        _assign(camera.parm(parm), value)
+    _assign(camera.parm("projection"), "perspective")
     # Houdini projects with focal / aperture, so only their ratio matters.
-    camera.parm("focal").deleteAllKeyframes()
-    camera.parm("focal").set(focal_length * camera.evalParm("aperture") / width)
-    camera.parm("vm_background").set(plate)
+    _assign(camera.parm("focal"), focal_x * camera.evalParm("aperture") / width)
+    _assign(camera.parm("vm_background"), plate)
     return camera
 
 
@@ -272,12 +316,11 @@ def _follow(node, url, ticket, paths, request, start, plate, hip, folder, expand
     def finish():
         if not current():  # cancelled, or a newer Fit, while downloading
             return None
-        with hou.undos.group("GNM Fit"):
-            changed = apply_result(node, result_path(folder, expanded_folder, name), start)
-            camera = None
-            if plate is not None:
-                camera = estimated_camera(node, status["focal_length"], status["image_size"],
-                                          plate_path(plate, hip))
+        estimate = None
+        if plate is not None:
+            estimate = (status["focal_length"], status["image_size"], plate_path(plate, hip))
+        changed, camera = apply_fit(
+            node, result_path(folder, expanded_folder, name), start, estimate)
         _note(node, "fit_job", "")
         cached = " (cached)" if status.get("cached") else ""
         _note(node, "fit_status", f"Done, {status['elapsed']:.0f} s{cached}")

@@ -70,6 +70,12 @@ def load_models(litert_threads=4):
     )
 
 
+def camera_moves(world_to_camera):
+    """Whether the camera differs between frames. The tolerance is absolute
+    only, so a small move far from the origin still counts."""
+    return not np.allclose(world_to_camera, world_to_camera[0], rtol=0, atol=1e-9)
+
+
 def default_camera(width, height, frames):
     """A Houdini camera at the origin, with GNM's starting focal length."""
     focal = float(max(width, height))
@@ -89,7 +95,8 @@ def fit(models, frames, intrinsics=None, world_to_camera=None, accurate_tracking
     loses.
 
     Returns GNM parameters in the cameras' world, one row per frame, in the
-    format the HDA's Files tab reads, and the fitted focal length in pixels.
+    format the HDA's Files tab reads, and the fitted focal lengths (fx, fy) in
+    pixels.
     """
     frames = np.asarray(frames, dtype=np.uint8)
     count, height, width = frames.shape[:3]
@@ -106,7 +113,7 @@ def fit(models, frames, intrinsics=None, world_to_camera=None, accurate_tracking
         raise ValueError("The intrinsics change between frames; the focal length must be fixed.")
 
     video = count > 1
-    moving = video and not np.allclose(world_to_camera, world_to_camera[0], atol=1e-9)
+    moving = video and camera_moves(world_to_camera)
     sharing = parameters_module.CameraSharing(
         intrinsics=Sharing.PER_VIEW,
         extrinsics=Sharing.PER_FRAME_VIEW if moving else Sharing.PER_VIEW)
@@ -176,5 +183,5 @@ def fit(models, frames, intrinsics=None, world_to_camera=None, accurate_tracking
         "rotations": rows(gnm.rotations, (models.gnm_np.num_joints, 3)),
         "translation": rows(gnm.translation, (3,)),
     }
-    focal = float(np.asarray(fitted.camera.focal_length.value).reshape(-1)[0])
+    focal = [float(f) for f in np.asarray(fitted.camera.focal_length.value).reshape(-1)[:2]]
     return result, focal

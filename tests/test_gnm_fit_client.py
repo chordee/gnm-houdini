@@ -90,8 +90,9 @@ class FitClientTest(unittest.TestCase):
     def test_applying_a_result_zeroes_what_adds_to_it(self):
         self.head.parm("semantic_strength").set(0.5)
         self.head.parm("openxr_file").set("faces.json")
-        changed = gnm_fit_client.apply_result(self.head, "$HIP/gnm_fit/a.npz", 5)
+        changed, camera = gnm_fit_client.apply_fit(self.head, "$HIP/gnm_fit/a.npz", 5)
         self.assertEqual(changed, ["Identity Strength", "Identity Semantic Strength", "OpenXR File"])
+        self.assertIsNone(camera)
         self.assertEqual(self.head.parm("gnm_file").unexpandedString(), "$HIP/gnm_fit/a.npz")
         self.assertEqual(self.head.evalParm("gnm_file_start"), 5)
         for name in ("strength", "exp_strength", "semantic_strength", "semantic_expression_strength"):
@@ -198,25 +199,91 @@ class FitClientTest(unittest.TestCase):
         self.assertEqual((self.head.evalParm("gnm_file"), self.head.evalParm("strength")), ("", 1.0),
                          "one undo reverts the fit, and Status updates are not undo steps")
 
+    def test_fit_changes_only_this_head_on_every_frame(self):
+        self.head.parm("strength").setExpression('ch("../scale")')
+        self.head.parm("exp_strength").setExpression("$F - 1")
+        hou.setFrame(1)
+        changed, _ = gnm_fit_client.apply_fit(self.head, "a.npz", 1)
+        self.assertEqual(changed, ["Identity Strength", "Exp Strength"])
+        self.assertEqual(self.geo.evalParm("scale"), 1.0, "the referenced source keeps its value")
+        for frame in (1, 2, 10):
+            self.assertEqual(self.head.parm("strength").evalAtFrame(frame), 0.0)
+            self.assertEqual(self.head.parm("exp_strength").evalAtFrame(frame), 0.0)
+        hou.undos.performUndo()
+        self.assertEqual(self.head.parm("exp_strength").evalAtFrame(3), 2.0, "undo restores it")
+        self.assertEqual(self.head.parm("strength").expression(), 'ch("../scale")')
+
+    def test_a_locked_parameter_fit_leaves_alone_does_not_stop_it(self):
+        self.head.parm("exp_strength").set(0.0)
+        self.head.parm("exp_strength").lock(True)
+        changed, _ = gnm_fit_client.apply_fit(self.head, "a.npz", 5)
+        self.assertEqual(changed, ["Identity Strength"])
+        self.assertEqual(self.head.evalParm("gnm_file"), "a.npz")
+
+    def test_a_failed_fit_changes_nothing(self):
+        self.head.parm("gnm_file_start").lock(True)
+        with self.assertRaisesRegex(ValueError, "locked parameters: gnm_file_start"):
+            gnm_fit_client.apply_fit(self.head, "a.npz", 5)
+        self.assertEqual(self.head.evalParm("gnm_file"), "")
+        self.head.parm("gnm_file_start").lock(False)
+
+        camera = self._estimated_camera(self.head)
+        camera.parm("tx").setKeyframe(hou.Keyframe(0.5, hou.frameToTime(1)))
+        camera.parm("focal").lock(True)
+        with self.assertRaises(hou.PermissionError):
+            gnm_fit_client.apply_fit(self.head, "a.npz", 5, ((600.0, 600.0), (768, 960), "p.jpg"))
+        self.assertEqual(self.head.evalParm("gnm_file"), "", "the head is put back")
+        self.assertEqual(self.head.evalParm("strength"), 1.0)
+        self.assertEqual(len(camera.parm("tx").keyframes()), 1, "the camera keeps its keys")
+        self.assertEqual(camera.evalParmTuple("res"), (384, 480))
+
+    def test_a_head_in_a_moved_object_sees_the_camera_from_its_object(self):
+        camera = self._camera()
+        self.geo.parmTuple("t").set((1.0, 0.5, -2.0))
+        self.geo.parmTuple("r").set((0.0, 30.0, 10.0))
+        self.head.parm("fit_camera").set(camera.path())
+        request = gnm_fit_client.fit_request(self.head, [5])
+        local = np.array([[0.1, 0.2, -0.3], [-0.05, 0.0, 0.1]])
+        world = np.c_[local, np.ones(2)] @ np.asarray(self.geo.worldTransform().asTupleOfTuples())
+        expected = (gnm_camera.opencv_camera(camera, 5)["world_to_camera"] @ world.T)[:3]
+        actual = (np.asarray(request["world_to_camera"][0]) @ np.c_[local, np.ones(2)].T)[:3]
+        np.testing.assert_allclose(actual, expected, atol=1e-9)
+        self.geo.parm("scale").set(1.5)
+        with self.assertRaisesRegex(ValueError, "scaled, sheared, or mirrored"):
+            gnm_fit_client.fit_request(self.head, [5])
+
+    def test_a_replacement_head_at_the_same_path_gets_a_new_camera(self):
+        first = self._estimated_camera(self.head)
+        name = self.head.name()
+        self.head.setName("renamed")
+        replacement = self.geo.createNode("gnm::gnm_head::1.0", name)
+        second = self._estimated_camera(replacement)
+        self.assertNotEqual(second, first)
+        self.assertEqual(first.userData("gnm_fit_head"), f"{self.geo.path()}/{name}")
+        copy = hou.copyNodesTo([replacement], self.geo)[0]
+        self.assertNotIn(self._estimated_camera(copy), (first, second))
+
     def test_the_estimated_camera_projects_as_the_fit_assumed(self):
         self.geo.parmTuple("t").set((1.0, 2.0, 3.0))
-        camera = gnm_fit_client.estimated_camera(self.head, 500.0, (384, 480), "$HIP/plate.jpg")
+        camera = gnm_fit_client.estimated_camera(
+            self.head, (500.0, 510.0), (384, 480), "$HIP/plate.jpg")
         self.addCleanup(camera.destroy)
         converted = gnm_camera.opencv_camera(camera, 1)
         np.testing.assert_allclose(
-            converted["intrinsics"], [[500.0, 0.0, 192.0], [0.0, 500.0, 240.0], [0.0, 0.0, 1.0]])
+            converted["intrinsics"], [[500.0, 0.0, 192.0], [0.0, 510.0, 240.0], [0.0, 0.0, 1.0]])
         # At the head object's origin, looking down -z, so the head's own
         # coordinates are what the fit's camera saw.
         expected = np.diag([1.0, -1.0, -1.0, 1.0])
         expected[:3, 3] = -np.diag([1.0, -1.0, -1.0]) @ [1.0, 2.0, 3.0]
         np.testing.assert_allclose(converted["world_to_camera"], expected, atol=1e-9)
         self.assertEqual(camera.parm("vm_background").unexpandedString(), "$HIP/plate.jpg")
-        again = gnm_fit_client.estimated_camera(self.head, 600.0, (384, 480), "$HIP/plate.jpg")
+        again = gnm_fit_client.estimated_camera(
+            self.head, (600.0, 600.0), (384, 480), "$HIP/plate.jpg")
         self.assertEqual(again, camera, "a second fit updates the same camera")
         self.assertAlmostEqual(gnm_camera.opencv_camera(camera, 1)["intrinsics"][0, 0], 600.0)
 
     def _estimated_camera(self, head, focal=500.0):
-        camera = gnm_fit_client.estimated_camera(head, focal, (384, 480), "plate.jpg")
+        camera = gnm_fit_client.estimated_camera(head, (focal, focal), (384, 480), "plate.jpg")
         path = camera.path()
         self.addCleanup(lambda: hou.node(path) and hou.node(path).destroy())
         return camera

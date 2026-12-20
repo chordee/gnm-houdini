@@ -222,7 +222,9 @@ def gnm_file_frame(data, frame, start):
 
 def _is_number(value, limit):
     # NaN fails the comparison, and so does a value the array type cannot hold.
-    return isinstance(value, (int, float)) and abs(value) <= limit
+    # JSON true and false load as bool, which Python counts as an int.
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and abs(value) <= limit)
 
 
 def load_openxr_file(path):
@@ -247,7 +249,7 @@ def _load_openxr_file(path, mtime_ns, size):
             if not _is_number(frame["time"], float(np.finfo(np.float64).max)):
                 raise ValueError(f"{path}: frame {i} has a time that is not a finite number.")
             times[i] = frame["time"]
-        elif isinstance(fps, (int, float)) and fps > 0:
+        elif _is_number(fps, float(np.finfo(np.float64).max)) and fps > 0:
             times[i] = i / fps
         else:
             raise ValueError(
@@ -355,11 +357,15 @@ def _template_geometry():
     return geo
 
 
-def _multiparm_offsets(node, slices, parm_groups):
+def _multiparm_offsets(node, slices, parm_groups, warnings):
     offsets = {}
     for prefix, base in parm_groups.items():
         size = slices[prefix].stop - slices[prefix].start
-        count = min(int(node.evalParm(base + "_components")), size)
+        requested = int(node.evalParm(base + "_components"))
+        if requested > size:
+            warnings.append(f"{base}_components is {requested}, but the model has only"
+                            f" {size}. Entries {size} and up do nothing.")
+        count = min(requested, size)
         entries = {}
         for i in range(count):
             if node.evalParm(f"{base}_enable{i}"):
@@ -372,9 +378,10 @@ def _multiparm_offsets(node, slices, parm_groups):
 
 
 def read_params(model, node):
+    warnings = []
     identity_slices = group_slices(model.identity_names)
     identity_offsets = _multiparm_offsets(
-        node, identity_slices, IDENTITY_MULTIPARM_GROUPS)
+        node, identity_slices, IDENTITY_MULTIPARM_GROUPS, warnings)
     eyes_size = identity_slices["eyes"].stop - identity_slices["eyes"].start
     eyes = {i: float(node.evalParm(f"eyes_val{i}")) for i in range(eyes_size)
             if node.evalParm(f"eyes_val{i}")}
@@ -383,7 +390,7 @@ def read_params(model, node):
 
     expression_slices = group_slices(model.expression_names)
     expression_offsets = _multiparm_offsets(
-        node, expression_slices, EXPRESSION_MULTIPARM_GROUPS)
+        node, expression_slices, EXPRESSION_MULTIPARM_GROUPS, warnings)
     pupils_slice = expression_slices.get("pupils")
     pupils_size = 0 if pupils_slice is None else pupils_slice.stop - pupils_slice.start
     if pupils_size != 1:
@@ -457,6 +464,7 @@ def read_params(model, node):
         "semantic_expression": expression_vector,
         "semantic_expression_strength": semantic_expression_strength,
         "face_shapes": face_shapes,
+        "warnings": warnings,
         "file_identity": from_file.get("identity"),
         "file_expression": from_file.get("expression"),
     }
@@ -483,3 +491,5 @@ def build_geometry(geo, node):
         dtype=np.float32)
     geo.copy(_template_geometry())
     geo.setPointFloatAttribValuesFromString("P", verts)
+    for warning in params["warnings"]:
+        hou.pwd().addWarning(warning)
