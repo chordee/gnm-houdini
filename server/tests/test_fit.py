@@ -85,6 +85,32 @@ class FitTest(unittest.TestCase):
         self.assertLess(np.percentile(pixels, 95), 1.0)
         self.assertLess(turned.mean(), 0.005)
 
+    def test_a_moving_camera_is_used_frame_by_frame(self):
+        frames = sample_data_loader.load_sample("video/set_01/clip_01.mp4", max_frames=6).images
+        transforms = np.stack([_rigid(0.0, 3.0 * i, 0.0, [0.03 * i, 0.0, 0.0]) for i in range(6)])
+        intrinsics, still = self._camera(frames)
+        _, moving = self._camera(frames, transforms)
+        reference, _ = gnm_fit.fit(self.models, frames, intrinsics, still)
+        result, _ = gnm_fit.fit(self.models, frames, intrinsics, moving)
+
+        def pixels(world_to_camera, points):
+            camera = (world_to_camera @ np.c_[points, np.ones(len(points))].T)[:3]
+            projected = intrinsics[0] @ camera
+            return (projected[:2] / projected[2]).T, camera[2]
+
+        # Each frame of the plate is seen through its own camera, so the head
+        # lines up with the plate in every frame. With only the first camera,
+        # the last frame is off by about 110 px.
+        errors = []
+        for frame in range(6):
+            expected, depth = pixels(still[frame], self._vertices(reference, frame))
+            actual, _ = pixels(moving[frame], self._vertices(result, frame))
+            near = depth < np.median(depth)
+            errors.append(np.percentile(np.linalg.norm(actual - expected, axis=1)[near], 95))
+        print("\nmoving camera, 95th percentile per frame:",
+              " ".join(f"{error:.2f}" for error in errors), "px")
+        self.assertLess(max(errors), 3.0)
+
     def test_known_focal_length_stays_fixed(self):
         intrinsics, world_to_camera = self._camera(self.photo)
         _, focal = gnm_fit.fit(self.models, self.photo, intrinsics, world_to_camera)

@@ -1,0 +1,33 @@
+# GNM Prediction server for the gnm_head HDA. The models load once at startup
+# and stay resident while the server runs; stop the container to free the GPU.
+# The HDA sends the plate over HTTP, so the server can run on another machine.
+#
+# Usage, from this folder:
+#   docker compose up -d --build
+#   MOCK_MODE=1 docker compose up -d   # no models or GPU, neutral results
+name: gnm-prediction
+
+services:
+  gnm-prediction:
+    build: .
+    image: gnm-prediction:0.1
+    container_name: gnm-prediction
+    ports:
+      - "${GNM_PORT:-8002}:8002"
+    environment:
+      - MOCK_MODE=${MOCK_MODE:-0}
+      - GNM_LITERT_THREADS=${GNM_LITERT_THREADS:-4}
+    volumes:
+      - gnm-cache:/cache   # about 3.4 GB of models after the first start
+      - gnm-output:/workspace/output
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  gnm-cache:
+  gnm-output:
