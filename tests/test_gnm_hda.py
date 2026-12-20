@@ -561,6 +561,16 @@ class FileInputTest(unittest.TestCase):
             np.testing.assert_allclose(moved - rest, np.tile(rows[row], (len(rest), 1)),
                                        atol=1e-5, err_msg=f"frame {frame}")
 
+    def test_gnm_file_single_rows_apply_to_every_frame(self):
+        identity = np.zeros((1, self.model.identity_dim))
+        identity[0, 0] = 1.0
+        translations = np.array([[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]])
+        path = self._npz(identity=identity, translation=translations)
+        for row in range(3):
+            expected = self.model(identity[0], translation=translations[row])
+            np.testing.assert_allclose(
+                self._positions(1.0 + row, gnm_file=path), expected, atol=1e-5)
+
     def test_gnm_file_values_add_to_the_parameters(self):
         identity = np.zeros(self.model.identity_dim)
         identity[0] = 1.0
@@ -601,6 +611,7 @@ class FileInputTest(unittest.TestCase):
             ({"identity": np.zeros((2, dims)), "translation": np.zeros((3, 3))},
              "different frame counts [2, 3]"),
             ({"version": "5.0"}, "not GNM Head v3 or v4"),
+            ({"identity": np.full(dims, np.nan)}, "identity has values that are not finite"),
         ):
             path = self._npz(name=f"bad{len(message)}.npz", **arrays)
             with self.assertRaises(ValueError) as caught:
@@ -652,6 +663,10 @@ class FileInputTest(unittest.TestCase):
             ({"fps": 24, "frames": [{"weights": {"jaw_open": 1.0}}]},
              "unknown weight 'jaw_open'"),
             ({"frames": [{"time": 1.0}, {"time": 1.0}]}, "frame times must increase"),
+            ({"frames": [{"time": 0.0}, {"time": float("nan")}, {"time": 1.0}]},
+             "frame 1 has a time that is not finite"),
+            ({"fps": 24, "frames": [{"weights": {"jaw_drop": float("inf")}}]},
+             "frame 0 has a jaw_drop weight that is not finite"),
         ):
             path = self._json(doc, name=f"bad{len(message)}.json")
             with self.assertRaises(ValueError) as caught:

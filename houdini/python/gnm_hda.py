@@ -2,6 +2,7 @@
 
 import functools
 import json
+import math
 import os
 
 import hou
@@ -200,7 +201,10 @@ def _load_gnm_file(path, mtime_ns, size):
             raise ValueError(
                 f"{path}: {name} has shape {array.shape}, expected ({dims})"
                 f" or (frames, {dims}).")
-        data[name] = array.astype(np.float32)
+        array = array.astype(np.float32)
+        if not np.isfinite(array).all():
+            raise ValueError(f"{path}: {name} has values that are not finite.")
+        data[name] = array
     counts = {len(array) for array in data.values()} - {1}
     if len(counts) > 1:
         raise ValueError(
@@ -237,6 +241,8 @@ def _load_openxr_file(path, mtime_ns, size):
             raise ValueError(f"{path}: frame {i} is not an object.")
         if "time" in frame:
             times[i] = float(frame["time"])
+            if not math.isfinite(times[i]):
+                raise ValueError(f"{path}: frame {i} has a time that is not finite.")
         elif isinstance(fps, (int, float)) and fps > 0:
             times[i] = i / fps
         else:
@@ -245,6 +251,8 @@ def _load_openxr_file(path, mtime_ns, size):
         for name, value in frame.get("weights", {}).items():
             if name not in columns:
                 raise ValueError(f"{path}: frame {i} has an unknown weight {name!r}.")
+            if not math.isfinite(float(value)):
+                raise ValueError(f"{path}: frame {i} has a {name} weight that is not finite.")
             weights[i, columns[name]] = value
     if np.any(np.diff(times) <= 0):
         raise ValueError(f"{path}: frame times must increase.")

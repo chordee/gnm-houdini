@@ -178,9 +178,10 @@ To try it, load the sample files in `examples/`:
 | `translation` | (frames, 3) or (3,) | Root translation |
 | `version` | text | Optional GNM version, such as `4.0` |
 
-The file has one row per frame. An array without the frames axis applies to
-every frame, for example one identity for a whole video. Arrays with a frames
-axis must have the same number of rows. Any other array name is an error. For
+The file has one row per frame. An array without the frames axis, or with a
+single row, applies to every frame, for example one identity for a whole
+video. The other arrays must have the same number of rows. Values must be
+finite, and any other array name is an error. For
 example, to save the parameters of a GNM Prediction result:
 
 ```python
