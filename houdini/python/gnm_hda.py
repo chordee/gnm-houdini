@@ -2,7 +2,6 @@
 
 import functools
 import json
-import math
 import os
 
 import hou
@@ -221,6 +220,11 @@ def gnm_file_frame(data, frame, start):
     return {name: array[min(row, len(array) - 1)] for name, array in data.items()}
 
 
+def _is_number(value, limit):
+    # NaN fails the comparison, and so does a value the array type cannot hold.
+    return isinstance(value, (int, float)) and abs(value) <= limit
+
+
 def load_openxr_file(path):
     return _load_openxr_file(*_file_key(path))
 
@@ -240,19 +244,23 @@ def _load_openxr_file(path, mtime_ns, size):
         if not isinstance(frame, dict):
             raise ValueError(f"{path}: frame {i} is not an object.")
         if "time" in frame:
-            times[i] = float(frame["time"])
-            if not math.isfinite(times[i]):
-                raise ValueError(f"{path}: frame {i} has a time that is not finite.")
+            if not _is_number(frame["time"], float(np.finfo(np.float64).max)):
+                raise ValueError(f"{path}: frame {i} has a time that is not a finite number.")
+            times[i] = frame["time"]
         elif isinstance(fps, (int, float)) and fps > 0:
             times[i] = i / fps
         else:
             raise ValueError(
                 f"{path}: frame {i} has no time, so fps must be a positive number.")
-        for name, value in frame.get("weights", {}).items():
+        frame_weights = frame.get("weights", {})
+        if not isinstance(frame_weights, dict):
+            raise ValueError(f"{path}: frame {i} has weights that are not an object.")
+        for name, value in frame_weights.items():
             if name not in columns:
                 raise ValueError(f"{path}: frame {i} has an unknown weight {name!r}.")
-            if not math.isfinite(float(value)):
-                raise ValueError(f"{path}: frame {i} has a {name} weight that is not finite.")
+            if not _is_number(value, float(np.finfo(np.float32).max)):
+                raise ValueError(
+                    f"{path}: frame {i} has a {name} weight that is not a finite number.")
             weights[i, columns[name]] = value
     if np.any(np.diff(times) <= 0):
         raise ValueError(f"{path}: frame times must increase.")

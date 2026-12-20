@@ -664,9 +664,16 @@ class FileInputTest(unittest.TestCase):
              "unknown weight 'jaw_open'"),
             ({"frames": [{"time": 1.0}, {"time": 1.0}]}, "frame times must increase"),
             ({"frames": [{"time": 0.0}, {"time": float("nan")}, {"time": 1.0}]},
-             "frame 1 has a time that is not finite"),
+             "frame 1 has a time that is not a finite number"),
+            ({"frames": [{"time": "0.5"}]}, "frame 0 has a time that is not a finite number"),
+            ({"fps": 24, "frames": [{"weights": None}]},
+             "frame 0 has weights that are not an object"),
             ({"fps": 24, "frames": [{"weights": {"jaw_drop": float("inf")}}]},
-             "frame 0 has a jaw_drop weight that is not finite"),
+             "frame 0 has a jaw_drop weight that is not a finite number"),
+            ({"fps": 24, "frames": [{"weights": {"jaw_drop": 1e40}}]},
+             "frame 0 has a jaw_drop weight that is not a finite number"),
+            ({"fps": 24, "frames": [{"weights": {"jaw_drop": "1"}}]},
+             "frame 0 has a jaw_drop weight that is not a finite number"),
         ):
             path = self._json(doc, name=f"bad{len(message)}.json")
             with self.assertRaises(ValueError) as caught:
