@@ -110,9 +110,29 @@ class ServerTest(unittest.TestCase):
             ([("a.png", _png()), ("b.png", _png(width=32))], None, "differ in size"),
             ([("a.png", _png()), ("b.mp4", b"")], None, "not both"),
             ([("a.png", _png())], {"intrinsics": _camera(1)["intrinsics"]}, "or neither"),
+            ([("a.png", b"not an image")], None, "a.png: not a readable image or video"),
+            ([("a.mp4", b"not a video")], None, "a.mp4: not a readable image or video"),
         ):
             detail = self._submit(images, request, expect=422)["detail"]
             self.assertIn(message, detail)
+
+    def test_a_request_waiting_for_an_identical_fit_uses_its_result(self):
+        mock_fit = self.server._mock_fit
+
+        def slow_fit(frames):
+            time.sleep(0.5)
+            return mock_fit(frames)
+
+        self.server._mock_fit = slow_fit
+        try:
+            images, camera = [("photo.png", _png(value=4))], _camera(1)
+            first = self._submit(images, camera)["job_id"]
+            second = self._submit(images, camera)["job_id"]
+            jobs = [self._wait(first), self._wait(second)]
+        finally:
+            self.server._mock_fit = mock_fit
+        self.assertEqual([job["cached"] for job in jobs], [False, True])
+        self.assertEqual(list(pathlib.Path(self.output.name).glob("*.partial.npz")), [])
 
     def test_unknown_jobs_and_unfinished_downloads(self):
         self.assertEqual(self.client.get("/jobs/nope").status_code, 404)

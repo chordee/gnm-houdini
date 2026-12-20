@@ -35,6 +35,7 @@ FIT_VERSION = "1"
 _jobs: dict[str, dict] = {}
 _models = None
 _fit_lock = asyncio.Lock()
+_tasks = set()  # the event loop keeps only weak references to tasks
 
 
 @asynccontextmanager
@@ -69,7 +70,7 @@ class JobStatus(BaseModel):
     cached: Optional[bool] = None
 
 
-def _decode(name, data):
+def _read(name, data):
     import mediapy
     suffix = pathlib.PurePath(name).suffix.lower()
     if suffix in VIDEO_SUFFIXES:
@@ -81,6 +82,16 @@ def _decode(name, data):
             path.unlink()
     from PIL import Image
     return np.asarray(Image.open(io.BytesIO(data)).convert("RGB"))[None]
+
+
+def _decode(name, data):
+    try:
+        frames = _read(name, data)
+    except Exception as exc:  # PIL, ffmpeg, and mediapy each raise their own errors
+        raise ValueError(f"{name}: not a readable image or video ({exc}).") from exc
+    if frames.ndim != 4 or len(frames) == 0:
+        raise ValueError(f"{name}: no frames could be read.")
+    return frames
 
 
 def _plate_frames(files):
@@ -144,10 +155,19 @@ def _run_fit(frames, intrinsics, world_to_camera, out_path):
     else:
         import gnm_fit
         result, focal = gnm_fit.fit(_models, frames, intrinsics, world_to_camera)
-    np.savez(out_path, version="4.0", **result)
+    # The .npz appears last, in one rename, so an .npz means a complete entry.
     out_path.with_suffix(".json").write_text(json.dumps(
         {"frames": len(frames), "focal_length": focal, "created": time.time()}, indent=2))
+    partial = out_path.with_name(f"{out_path.stem}.partial.npz")
+    np.savez(partial, version="4.0", **result)
+    os.replace(partial, out_path)
     return focal
+
+
+def _finish_from_cache(job, out_path):
+    meta = json.loads(out_path.with_suffix(".json").read_text())
+    _finish(job, status="done", npz_path=str(out_path), cached=True,
+            focal_length=meta["focal_length"])
 
 
 def _finish(job, **values):
@@ -171,8 +191,10 @@ async def fit(plate: list[UploadFile] = File(...), request: str = Form("{}")) ->
     job_id = uuid.uuid4().hex
     _jobs[job_id] = {"status": "queued", "started_at": time.monotonic(), "frames": len(frames)}
     out_path = OUTPUT_DIR / f"{_cache_key(files, fit_request)}.npz"
-    asyncio.create_task(_run_job(
+    task = asyncio.create_task(_run_job(
         job_id, frames, intrinsics, world_to_camera, out_path, fit_request.force))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
     log.info("[JOB] %s queued, %d frames", job_id[:8], len(frames))
     return job_status(job_id)
 
@@ -181,12 +203,14 @@ async def _run_job(job_id, frames, intrinsics, world_to_camera, out_path, force)
     job = _jobs[job_id]
     try:
         if not force and out_path.exists():
-            meta = json.loads(out_path.with_suffix(".json").read_text())
-            _finish(job, status="done", npz_path=str(out_path), cached=True,
-                    focal_length=meta["focal_length"])
+            _finish_from_cache(job, out_path)
             return
         async with _fit_lock:  # one fit at a time on the GPU
             if job["status"] == "cancelled":
+                return
+            # An identical request may have finished while this one waited.
+            if not force and out_path.exists():
+                _finish_from_cache(job, out_path)
                 return
             job["status"] = "running"
             focal = await asyncio.to_thread(
@@ -210,12 +234,14 @@ def job_status(job_id: str) -> JobStatus:
                      elapsed=elapsed, cached=job.get("cached"))
 
 
+# Async, so it runs on the event loop, between _run_job's checks and writes.
 @app.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: str) -> JobStatus:
+async def cancel_job(job_id: str) -> JobStatus:
     if job_id not in _jobs:
         raise HTTPException(404, f"Job {job_id} not found.")
     job = _jobs[job_id]
-    # A running fit cannot be interrupted; its result is discarded instead.
+    # A running fit cannot be interrupted. It finishes, and its result is
+    # cached for identical requests, but this job does not report it.
     if job["status"] in ("queued", "running"):
         _finish(job, status="cancelled")
     return job_status(job_id)

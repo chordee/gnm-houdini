@@ -302,13 +302,13 @@ docker compose up -d --build       # the first start takes a few minutes
 curl http://localhost:8002/health  # answers once the models are loaded
 ```
 
-`MOCK_MODE=1 docker compose up -d` starts it without models or a GPU. It then returns neutral parameters, one row per frame.
+`docker compose -f docker-compose.yaml -f docker-compose.mock.yaml up -d --build` starts it without models or a GPU, and without NVIDIA's container runtime. It then returns neutral parameters, one row per frame.
 
 | Endpoint | |
 | :--- | :--- |
 | `POST /fit` | Multipart. `plate`: one photo, one video, or an image sequence, one file per frame, in order. `request`: JSON, below. Returns a job. |
 | `GET /jobs/{id}` | `queued`, `running`, `done`, `failed`, or `cancelled`, with the fitted focal length in pixels. |
-| `POST /jobs/{id}/cancel` | A running fit cannot be stopped; its result is discarded. |
+| `POST /jobs/{id}/cancel` | A running fit cannot be stopped. It finishes and is cached for identical requests, but the cancelled job does not report it. |
 | `GET /jobs/{id}/download` | The result: a GNM parameter file, as in [Reading parameters from files](#reading-parameters-from-files), one row per frame. |
 
 The request holds the Houdini camera for each frame of the plate, as `houdini/python/gnm_camera.py` writes it with `opencv_camera(camera, frame)`:
@@ -327,13 +327,9 @@ The request holds the Houdini camera for each frame of the plate, as `houdini/py
 
 Identical requests come from a cache; add `"force": true` to fit again.
 
-Measured on an RTX 2060 with 6 GB:
+Speed depends on the machine. A photo takes under a minute. A video is much slower, tens of seconds per frame, because landmark detection runs on the CPU for every frame. The container holds about 10 GB of memory while it runs.
 
-- A photo takes 40 to 50 s.
-- A video takes about 34 s per frame: 30 frames of 384 by 480 took 17 minutes. Most of it is landmark detection on the CPU.
-- The container holds about 10 GB of memory while it runs.
-
-Tests, from an environment with GNM Prediction, FastAPI, and `python-multipart` installed:
+Tests, from an environment with GNM Prediction, FastAPI, `python-multipart`, and `httpx` installed:
 
 ```sh
 MOCK_MODE=1 python -m unittest discover -s server/tests -p test_server.py  # seconds
