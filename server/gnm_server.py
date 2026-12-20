@@ -155,13 +155,22 @@ def _run_fit(frames, intrinsics, world_to_camera, out_path):
     else:
         import gnm_fit
         result, focal = gnm_fit.fit(_models, frames, intrinsics, world_to_camera)
-    # The .npz appears last, in one rename, so an .npz means a complete entry.
-    out_path.with_suffix(".json").write_text(json.dumps(
-        {"frames": len(frames), "focal_length": focal, "created": time.time()}, indent=2))
-    partial = out_path.with_name(f"{out_path.stem}.partial.npz")
-    np.savez(partial, version="4.0", **result)
-    os.replace(partial, out_path)
+    # The .npz goes last, so an .npz always has its .json.
+    meta = {"frames": len(frames), "focal_length": focal, "created": time.time()}
+    _replace(out_path.with_suffix(".json"), lambda path: path.write_text(json.dumps(meta, indent=2)))
+    _replace(out_path, lambda path: np.savez(path, version="4.0", **result))
     return focal
+
+
+def _replace(path, write):
+    """Writes through a partial file renamed into place, so a reader sees the
+    old file or the new one, never part of one."""
+    partial = path.with_name(f"{path.stem}.partial{path.suffix}")
+    try:
+        write(partial)
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def _finish_from_cache(job, out_path):

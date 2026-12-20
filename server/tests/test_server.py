@@ -132,7 +132,22 @@ class ServerTest(unittest.TestCase):
         finally:
             self.server._mock_fit = mock_fit
         self.assertEqual([job["cached"] for job in jobs], [False, True])
-        self.assertEqual(list(pathlib.Path(self.output.name).glob("*.partial.npz")), [])
+        self.assertEqual(list(pathlib.Path(self.output.name).glob("*.partial.*")), [])
+
+    def test_a_failed_write_leaves_no_partial_files(self):
+        mock_fit = self.server._mock_fit
+
+        def unsavable_fit(frames):
+            result, focal = mock_fit(frames)
+            return {**result, "identity": (row for row in result["identity"])}, focal
+
+        self.server._mock_fit = unsavable_fit
+        try:
+            job = self._wait(self._submit([("photo.png", _png(value=5))], _camera(1))["job_id"])
+        finally:
+            self.server._mock_fit = mock_fit
+        self.assertEqual(job["status"], "failed")
+        self.assertEqual(list(pathlib.Path(self.output.name).glob("*.partial.*")), [])
 
     def test_unknown_jobs_and_unfinished_downloads(self):
         self.assertEqual(self.client.get("/jobs/nope").status_code, 404)
