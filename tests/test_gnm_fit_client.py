@@ -121,8 +121,10 @@ class FitClientTest(unittest.TestCase):
             gnm_fit_client.submit(SERVER, paths, {**gnm_fit_client.fit_request(
                 self.head, [5, 6]), "image_size": [10, 10]})
 
-    @unittest.skipUnless(SERVER, "set GNM_SERVER_URL to a running server")
-    def test_the_fit_button_fills_in_the_gnm_file(self):
+    def _press_fit(self, **replacements):
+        """Presses Fit with hdefereval's calls run in place, since it exists
+        only in graphical Houdini, and waits for the thread. Returns the
+        messages shown and the jobs cancelled on the server."""
         import sys
         import threading
         import types
@@ -133,21 +135,27 @@ class FitClientTest(unittest.TestCase):
         folder = self.folder.name.replace("\\", "/")
         self.head.parm("fit_plate").set(folder + "/photo.png")
         self.head.parm("fit_camera").set(self._camera().path())
-        self.head.parm("fit_server").set(SERVER)
+        self.head.parm("fit_server").set(SERVER or "http://unused")
         self.head.parm("fit_output").set(folder + "/results")
         self.head.parm("fit_force").set(1)
-        # hdefereval exists only in graphical Houdini; run its calls in place.
         main_thread = types.SimpleNamespace(
             executeInMainThreadWithResult=lambda function, *args: function(*args),
             executeDeferred=lambda function, *args: function(*args))
-        messages = []
+        messages, cancelled = [], []
+        replacements.update(
+            _message=lambda text, error=False: messages.append((text, error)),
+            _cancel_on_server=lambda url, job_id: cancelled.append(job_id))
         with mock.patch.dict(sys.modules, {"hdefereval": main_thread}), \
-                mock.patch.object(gnm_fit_client, "_message",
-                                  lambda text, error=False: messages.append((text, error))):
+                mock.patch.multiple(gnm_fit_client, **replacements):
+            before = set(threading.enumerate())
             gnm_fit_client.fit(self.head)
-            for thread in threading.enumerate():
-                if thread.daemon and thread.name != "MainThread":
-                    thread.join(timeout=30)
+            for thread in set(threading.enumerate()) - before:
+                thread.join(timeout=30)
+        return messages, cancelled
+
+    @unittest.skipUnless(SERVER, "set GNM_SERVER_URL to a running server")
+    def test_the_fit_button_fills_in_the_gnm_file(self):
+        messages, _ = self._press_fit()
         self.assertEqual(len(messages), 1, messages)
         self.assertFalse(messages[0][1], messages[0][0])
         self.assertIn("Set to 0 or cleared, since they add to the fit: Identity Strength", messages[0][0])
@@ -157,6 +165,46 @@ class FitClientTest(unittest.TestCase):
         self.assertTrue(self.head.evalParm("fit_status").startswith("Done"))
         self.assertEqual(len(self.head.geometry().points()), 17821)
 
+    def test_cancel_while_sending_cancels_the_job_once_it_is_named(self):
+        def submit(url, paths, request):
+            self.assertTrue(self.head.evalParm("fit_job").startswith("sending-"))
+            gnm_fit_client.cancel(self.head)
+            return "job-1"
+
+        messages, cancelled = self._press_fit(submit=submit)
+        self.assertEqual((messages, cancelled), ([], ["job-1"]))
+        self.assertEqual(self.head.evalParm("fit_status"), "Cancelled")
+        self.assertEqual(self.head.evalParm("gnm_file"), "")
+
+    def test_cancel_while_downloading_applies_nothing(self):
+        def download(url, job_id, folder):
+            gnm_fit_client.cancel(self.head)
+            return "result.npz"
+
+        messages, cancelled = self._press_fit(
+            submit=lambda url, paths, request: "job-1",
+            wait=lambda url, job_id, keep_waiting: {
+                "status": "done", "frames": 1, "elapsed": 1.0, "cached": False},
+            download=download)
+        self.assertEqual((messages, cancelled), ([], ["job-1"]))
+        self.assertEqual(self.head.evalParm("gnm_file"), "")
+        self.assertEqual(self.head.evalParm("strength"), 1.0)
+
+    def test_a_failed_upload_is_reported(self):
+        def submit(url, paths, request):
+            raise ValueError("The camera's image size is not the plate's.")
+
+        messages, _ = self._press_fit(submit=submit)
+        self.assertEqual(messages, [("The camera's image size is not the plate's.", True)])
+        self.assertEqual(self.head.evalParm("fit_job"), "")
+        self.assertTrue(self.head.evalParm("fit_status").startswith("Error: "))
+
+    def test_the_result_path_keeps_hip_only_while_it_finds_the_file(self):
+        here = hou.text.expandString("$HIP/gnm_fit")
+        self.assertEqual(gnm_fit_client.result_path("$HIP/gnm_fit", here, "a.npz"),
+                         "$HIP/gnm_fit/a.npz")
+        self.assertEqual(gnm_fit_client.result_path("$HIP/gnm_fit", "D:/old/gnm_fit", "a.npz"),
+                         "D:/old/gnm_fit/a.npz")
 
 if __name__ == "__main__":
     unittest.main()

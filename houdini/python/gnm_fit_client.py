@@ -7,6 +7,7 @@ import os
 import pathlib
 import threading
 import time
+import uuid
 
 import hou
 import requests
@@ -134,60 +135,92 @@ def _message(text, error=False):
     hou.ui.displayMessage(text, severity=severity, title="GNM Fit")
 
 
+def result_path(folder, expanded_folder, name):
+    """The path GNM File gets for a result written to `expanded_folder`. It
+    keeps `folder`, such as $HIP/gnm_fit, while that still expands to where
+    the file is, which is not so once the scene is saved elsewhere."""
+    if hou.text.expandString(folder) == expanded_folder:
+        return f"{folder}/{name}"
+    return f"{expanded_folder}/{name}"
+
+
 def fit(node):
-    """The Fit button: sends the job, then follows it on a thread."""
-    url = _server(node)
+    """The Fit button: reads the plate and camera here, then sends and follows
+    the job on a thread, so a large upload does not hold up Houdini."""
     try:
         paths, frames = plate_frames(node)
-        job_id = submit(url, paths, fit_request(node, frames))
-    except (ValueError, OSError, requests.RequestException) as exc:
+        request = fit_request(node, frames)
+    except ValueError as exc:
         node.parm("fit_status").set(f"Error: {exc}")
         _message(str(exc), error=True)
         return
-    node.parm("fit_job").set(job_id)
-    node.parm("fit_status").set(f"Queued, {len(frames)} frame(s)")
+    # Holds fit_job until the server names the job. Cancel or a newer Fit
+    # replaces it, and the thread then cancels what it sent.
+    ticket = f"sending-{uuid.uuid4().hex[:8]}"
+    node.parm("fit_job").set(ticket)
+    node.parm("fit_status").set(f"Sending {len(paths)} file(s)")
     folder = node.parm("fit_output").unexpandedString().rstrip("/")
     threading.Thread(
-        target=_follow, args=(node, url, job_id, frames[0], folder,
-                              hou.text.expandString(folder)),
+        target=_follow,
+        args=(node, _server(node), ticket, paths, request, frames[0], folder,
+              hou.text.expandString(folder)),
         daemon=True).start()
 
 
-def _follow(node, url, job_id, start, folder, expanded_folder):
+def _follow(node, url, ticket, paths, request, start, folder, expanded_folder):
     # HOM is not thread-safe, so every node access runs on the main thread.
     import hdefereval
 
     def on_main(function, *args):
         return hdefereval.executeInMainThreadWithResult(function, *args)
 
+    owner = [ticket]
+
     def current():
-        return node.evalParm("fit_job") == job_id
+        return node.evalParm("fit_job") == owner[0]
 
     def report(text):
         if current():
             node.parm("fit_status").set(text)
+
+    def fail(text):
+        if current():
+            node.parm("fit_status").set(f"Error: {text}")
+            node.parm("fit_job").set("")
+            hdefereval.executeDeferred(_message, text, True)
+
+    def claim(job_id):
+        if not current():
+            return False
+        node.parm("fit_job").set(job_id)
+        owner[0] = job_id
+        return True
 
     def keep_waiting(status):
         on_main(report, f"{status['status'].capitalize()}, {status['elapsed']:.0f} s")
         return on_main(current)
 
     try:
+        job_id = submit(url, paths, request)
+        if not on_main(claim, job_id):
+            _cancel_on_server(url, job_id)
+            return
         status = wait(url, job_id, keep_waiting)
         if status is None or not on_main(current):
             return
         if status["status"] != "done":
-            on_main(report, f"{status['status'].capitalize()}: {status.get('error') or ''}")
-            if status["status"] == "failed":
-                hdefereval.executeDeferred(_message, status.get("error") or "Fit failed.", True)
+            on_main(fail if status["status"] == "failed" else report,
+                    status.get("error") or status["status"].capitalize())
             return
         name = download(url, job_id, expanded_folder)
     except Exception as exc:  # the thread must report, whatever went wrong
-        on_main(report, f"Error: {exc}")
-        hdefereval.executeDeferred(_message, str(exc), True)
+        on_main(fail, str(exc))
         return
 
     def finish():
-        changed = apply_result(node, f"{folder}/{name}", start)
+        if not current():  # cancelled, or a newer Fit, while downloading
+            return None
+        changed = apply_result(node, result_path(folder, expanded_folder, name), start)
         node.parm("fit_job").set("")
         cached = " (cached)" if status.get("cached") else ""
         node.parm("fit_status").set(f"Done, {status['elapsed']:.0f} s{cached}")
@@ -196,17 +229,27 @@ def _follow(node, url, job_id, start, folder, expanded_folder):
             text += "\n\nSet to 0 or cleared, since they add to the fit: " + ", ".join(changed) + "."
         return text
 
-    hdefereval.executeDeferred(_message, on_main(finish))
+    text = on_main(finish)
+    if text:
+        hdefereval.executeDeferred(_message, text)
+
+
+def _cancel_on_server(url, job_id):
+    try:
+        requests.post(f"{url}/jobs/{job_id}/cancel", timeout=30)
+    except requests.RequestException as exc:
+        import hdefereval
+        hdefereval.executeDeferred(_message, f"The server did not take the cancel: {exc}", True)
 
 
 def cancel(node):
-    """The Cancel button."""
+    """The Cancel button. A job still being sent is cancelled by its thread
+    once the server names it."""
     job_id = node.evalParm("fit_job")
     if not job_id:
         return
     node.parm("fit_job").set("")
     node.parm("fit_status").set("Cancelled")
-    try:
-        requests.post(f"{_server(node)}/jobs/{job_id}/cancel", timeout=30)
-    except requests.RequestException as exc:
-        _message(f"The server did not take the cancel: {exc}", error=True)
+    if not job_id.startswith("sending-"):
+        threading.Thread(
+            target=_cancel_on_server, args=(_server(node), job_id), daemon=True).start()
