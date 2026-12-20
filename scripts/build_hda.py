@@ -123,6 +123,48 @@ def _files_folder():
     return tab
 
 
+def _callback(function):
+    return dict(script_callback=f"import gnm_fit_client; gnm_fit_client.{function}(kwargs['node'])",
+                script_callback_language=hou.scriptLanguage.Python)
+
+
+def _prediction_folder():
+    tab = hou.FolderParmTemplate("prediction_folder", "Prediction")
+    tab.addParmTemplate(hou.StringParmTemplate(
+        "fit_server", "Server", 1, default_value=("http://localhost:8002",),
+        help="The GNM Prediction server. See server/ in the README."))
+    tab.addParmTemplate(hou.StringParmTemplate(
+        "fit_plate", "Plate", 1, string_type=hou.stringParmType.FileReference,
+        tags={"filechooser_pattern": "*.jpg *.jpeg *.png *.tif *.tiff *.bmp"
+                                     " *.mp4 *.mov *.avi *.mkv *.webm"},
+        help="A photo, a video, or an image sequence such as frame_$F4.jpg,"
+             " undistorted, at the camera's resolution."))
+    tab.addParmTemplate(hou.StringParmTemplate(
+        "fit_camera", "Camera", 1, string_type=hou.stringParmType.NodeReference,
+        tags={"opfilter": "!!OBJ/CAMERA!!", "oprelative": "."},
+        help="The camera that shot the plate. Leave empty to have one estimated."))
+    tab.addParmTemplate(hou.IntParmTemplate(
+        "fit_range", "Frame Range", 2, naming_scheme=hou.parmNamingScheme.Base1,
+        default_expression=("$FSTART", "$FEND"),
+        default_expression_language=(hou.scriptLanguage.Hscript,) * 2,
+        help="Plate frame 0 is at the first frame. A photo uses only that frame;"
+             " a video or a sequence covers the range."))
+    tab.addParmTemplate(hou.StringParmTemplate(
+        "fit_output", "Download Folder", 1, default_value=("$HIP/gnm_fit",),
+        string_type=hou.stringParmType.FileReference, file_type=hou.fileType.Directory,
+        help="Where fitted results are saved."))
+    tab.addParmTemplate(hou.ToggleParmTemplate(
+        "fit_force", "Fit Again", default_value=False,
+        help="Fit even when the server has a result for the same request."))
+    tab.addParmTemplate(hou.ButtonParmTemplate(
+        "fit_run", "Fit", join_with_next=True, **_callback("fit"),
+        help="Send the plate and camera to the server. The result fills in GNM File."))
+    tab.addParmTemplate(hou.ButtonParmTemplate("fit_cancel", "Cancel", **_callback("cancel")))
+    tab.addParmTemplate(hou.StringParmTemplate("fit_status", "Status", 1))
+    tab.addParmTemplate(hou.StringParmTemplate("fit_job", "Job", 1, is_hidden=True))
+    return tab
+
+
 def _sizes(names):
     return {prefix: sl.stop - sl.start
             for prefix, sl in gnm_hda.group_slices(names).items()}
@@ -180,7 +222,8 @@ def parameter_templates(model):
         pose.addParmTemplate(_vec3(parm, label, -180.0, 180.0))
     pose.addParmTemplate(_vec3("translation", "Translation", -1.0, 1.0))
 
-    return (identity, expression, _face_shapes_folder(), pose, _files_folder())
+    return (identity, expression, _face_shapes_folder(), pose, _files_folder(),
+            _prediction_folder())
 
 
 def build(otl_path):

@@ -24,6 +24,8 @@ EXPECTED_TOP_PARMS = {
     "semantic_strength", "semantic_expression_label",
     "semantic_expression_seed", "semantic_expression_strength",
     "gnm_file", "gnm_file_start", "openxr_file", "openxr_file_start",
+    "fit_server", "fit_plate", "fit_camera", "fit_range1", "fit_range2", "fit_output",
+    "fit_force", "fit_run", "fit_cancel", "fit_status", "fit_job",
 } | {f"shape_{name}" for names in gnm_hda.FACE_SHAPES.values() for name in names}
 
 

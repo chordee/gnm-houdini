@@ -19,7 +19,7 @@ A personal research and development project that brings [GNM Head](https://githu
 - **`houdini/packages/GNM.json`** — a Houdini package that sets `PYTHONPATH` and auto-discovers the HDA.
 - **`scripts/build_hda.py`** — reproducible HDA build script.
 - **`tests/test_gnm_hda.py`** — unit tests runnable under hython.
-- **`server/`** — a GNM Prediction server in Docker, which fits heads to photos and videos through known Houdini cameras. The HDA does not use it yet (see Prediction server, under Development).
+- **`server/`** — a GNM Prediction server in Docker, which fits heads to photos and videos through known Houdini cameras. The HDA's Prediction tab sends it plates through `houdini/python/gnm_fit_client.py` (see Fitting a head to a plate).
 
 GNM itself is an external, read-only dependency: this repository contains no model code or data, and imports GNM from a separate clone via `PYTHONPATH`.
 
@@ -97,7 +97,7 @@ replace `hython` with its full path.
 ## Usage
 
 Launch Houdini and create a `GNM Head` node in a SOP context. Parameters are
-grouped in five tabs:
+grouped in six tabs:
 
 - **Identity** — `Seed`/`Strength` pick a random base face (0 = the average
   face). The Head and Teeth component lists plus three Eyeball sliders add
@@ -123,6 +123,8 @@ grouped in five tabs:
   eyeball, plus a global translation.
 - **Files** — read GNM parameters and OpenXR face-tracking weights from files
   (see Reading parameters from files).
+- **Prediction** — fit a head to a photo or video through a Houdini camera,
+  with the Prediction server (see Fitting a head to a plate).
 
 ### Getting started with semantic sampling
 
@@ -215,6 +217,35 @@ np.savez("fit.npz", identity=prediction.identity, expression=prediction.expressi
   work. Times must increase.
 - The frame rate may differ from the scene's. The node places frames by time.
 
+### Fitting a head to a plate
+
+The Prediction tab fits the head to a plate, a photo or a video, so that seen
+through the plate's camera it lines up with the face in it. The fitting runs
+on the [Prediction server](#prediction-server), which has to be running.
+
+1. Set `Plate` to a photo, a video, or an image sequence such as
+   `$HIP/plate/frame_$F4.jpg`. JPEG, PNG, TIFF, and BMP work; EXR does not
+   yet. The plate should be undistorted.
+2. Set `Camera` to the camera that shot it, such as a matchmoved camera. Its
+   resolution must be the plate's. The camera may move, but its focal length
+   must not change. Leave `Camera` empty to have one estimated: the head then
+   sits in front of the origin, looking down -z.
+3. Set `Frame Range`. The plate's first frame is at the range's first frame,
+   and each later frame is the next Houdini frame, as in the Files tab. A
+   photo uses only the first frame. A video should be at the scene's frame
+   rate.
+4. Press `Fit`. `Status` follows the job, and Houdini stays usable meanwhile.
+   `Cancel` stops waiting.
+
+The result is saved in `Download Folder` and fills in GNM File and its Start
+Frame on the Files tab. Identity Strength, Exp Strength, both Semantic
+Strengths, and the OpenXR file would add to the fitted head and pull it off the
+plate, so Fit sets them to 0 or clears them, and says which. One undo puts
+them back.
+
+The server keeps results, so pressing Fit again with the same plate, camera,
+and range returns at once. `Fit Again` fits anew.
+
 ### UV layout
 
 Each part of the head has its own UDIM tile:
@@ -292,7 +323,7 @@ hython -m unittest discover -s tests -v
 
 ### Prediction server
 
-`server/` holds a server for [GNM Prediction](https://github.com/google/GNM/tree/main/gnm/prediction), which fits GNM Head to a photo or a video. It runs in Docker, outside Houdini, because Prediction needs TensorFlow Lite, JAX, and CUDA. The HDA does not call it yet: that is the next step of [#16](https://github.com/chordee/gnm-houdini/issues/16).
+`server/` holds a server for [GNM Prediction](https://github.com/google/GNM/tree/main/gnm/prediction), which fits GNM Head to a photo or a video. It runs in Docker, outside Houdini, because Prediction needs TensorFlow Lite, JAX, and CUDA. The HDA's Prediction tab is its client, see [Fitting a head to a plate](#fitting-a-head-to-a-plate). It can run on another machine, since the plate goes over HTTP.
 
 It needs Docker with NVIDIA GPU support. The image is about 5 GB, and the models, about 3.4 GB, download into a volume on first start.
 
@@ -314,11 +345,13 @@ curl http://localhost:8002/health  # answers once the models are loaded
 The request holds the Houdini camera for each frame of the plate, as `houdini/python/gnm_camera.py` writes it with `opencv_camera(camera, frame)`:
 
 ```json
-{"image_size": [1920, 1080],
+{"frames": 48,
+ "image_size": [1920, 1080],
  "intrinsics": [[[fx, 0, cx], [0, fy, cy], [0, 0, 1]], ...],
  "world_to_camera": [[[...4 rows of 4...]], ...]}
 ```
 
+- `frames`, if set, uses only the plate's first frames: a video can be longer than the range fitted.
 - The head comes out in the camera's world, the Houdini scene, and lines up with the plate through that camera.
 - The camera may move from frame to frame, but the intrinsics must be the same for every frame.
 - `image_size` must be the plate's size in pixels.
@@ -334,6 +367,12 @@ Tests, from an environment with GNM Prediction, FastAPI, `python-multipart`, and
 ```sh
 MOCK_MODE=1 python -m unittest discover -s server/tests -p test_server.py  # seconds
 python -m unittest discover -s server/tests -p test_fit.py                 # needs a GPU; about 25 minutes
+```
+
+The HDA's client tests run under hython. Two of them need a running server and are skipped otherwise:
+
+```sh
+GNM_SERVER_URL=http://localhost:8002 hython -m unittest tests.test_gnm_fit_client
 ```
 
 ---
