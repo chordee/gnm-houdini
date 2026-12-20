@@ -214,23 +214,41 @@ class FitClientTest(unittest.TestCase):
         self.assertEqual(again, camera, "a second fit updates the same camera")
         self.assertAlmostEqual(gnm_camera.opencv_camera(camera, 1)["intrinsics"][0, 0], 600.0)
 
-    def test_heads_of_the_same_name_get_cameras_of_their_own(self):
-        other = hou.node("/obj").createNode("geo")
-        self.addCleanup(other.destroy)
-        twin = other.createNode("gnm::gnm_head::1.0", self.head.name())
-        cameras = [gnm_fit_client.estimated_camera(head, 500.0, (384, 480), "plate.jpg")
-                   for head in (self.head, twin)]
-        for camera in cameras:
-            self.addCleanup(camera.destroy)
+    def _estimated_camera(self, head, focal=500.0):
+        camera = gnm_fit_client.estimated_camera(head, focal, (384, 480), "plate.jpg")
+        path = camera.path()
+        self.addCleanup(lambda: hou.node(path) and hou.node(path).destroy())
+        return camera
+
+    def test_each_head_keeps_its_own_camera(self):
+        # Paths that would read alike if joined with underscores.
+        heads = []
+        for object_name, head_name in (("head_a", "gnm_head"), ("head", "a_gnm_head")):
+            geo = hou.node("/obj").createNode("geo", object_name)
+            self.addCleanup(geo.destroy)
+            heads.append(geo.createNode("gnm::gnm_head::1.0", head_name))
+        cameras = [self._estimated_camera(head) for head in heads]
         self.assertNotEqual(cameras[0], cameras[1])
-        self.assertEqual([camera.inputs()[0] for camera in cameras], [self.geo, other])
+        self.assertEqual([camera.inputs()[0] for camera in cameras],
+                         [head.creator() for head in heads])
+        self.assertEqual(self._estimated_camera(heads[0], 600.0), cameras[0])
+
+    def test_a_taken_name_does_not_lead_to_a_new_camera_each_fit(self):
+        taken = hou.node("/obj").createNode(
+            "null", f"{self.geo.name()}_{self.head.name()}_fit_camera")
+        self.addCleanup(taken.destroy)
+        first = self._estimated_camera(self.head)
+        self.assertEqual(self._estimated_camera(self.head, 600.0), first)
+        self.assertEqual(taken.type().name(), "null")
 
     def test_the_background_keeps_hip_only_while_it_finds_the_plate(self):
         hip = hou.text.expandString("$HIP")
         self.assertEqual(gnm_fit_client.plate_path("$HIP/plate/frame_$F4.jpg", hip),
                          "$HIP/plate/frame_$F4.jpg")
-        self.assertEqual(gnm_fit_client.plate_path("$HIP/plate/frame_$F4.jpg", "D:/old"),
-                         "D:/old/plate/frame_$F4.jpg")
+        for plate, expected in (("$HIP/plate/frame_$F4.jpg", "D:/old/plate/frame_$F4.jpg"),
+                                ("${HIP}/frame_$F4.jpg", "D:/old/frame_$F4.jpg"),
+                                ("$HIP_PLATES/frame_$F4.jpg", "$HIP_PLATES/frame_$F4.jpg")):
+            self.assertEqual(gnm_fit_client.plate_path(plate, "D:/old"), expected)
 
     def test_an_error_while_applying_is_reported(self):
         messages, _ = self._press_fit(

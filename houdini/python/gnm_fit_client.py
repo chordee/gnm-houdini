@@ -5,6 +5,7 @@ back through the Files tab."""
 import json
 import os
 import pathlib
+import re
 import threading
 import time
 import uuid
@@ -14,6 +15,7 @@ import requests
 
 import gnm_camera
 
+CAMERA_OWNER = "gnm_fit_head"
 VIDEO_SUFFIXES = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 # Values that add to the file's head and pull it off the plate.
 GENERATORS = (
@@ -132,12 +134,15 @@ def estimated_camera(node, focal_length, image_size, plate):
     fitted focal length in pixels. Returns the camera."""
     width, height = image_size
     head_object = node.creator()
-    # Named after the head's path, so heads of the same name in different
-    # objects get cameras of their own.
-    name = node.path()[len(head_object.parent().path()) + 1:].replace("/", "_") + "_fit_camera"
-    camera = head_object.parent().node(name)
-    if camera is None or camera.type().name() != "cam":
-        camera = head_object.parent().createNode("cam", name)
+    network = head_object.parent()
+    # The camera records its head in user data. Its name is only a label, so
+    # a taken name or a similar path does not lead to another head's camera.
+    camera = next((child for child in network.children()
+                   if child.type().name() == "cam"
+                   and child.userData(CAMERA_OWNER) == node.path()), None)
+    if camera is None:
+        camera = network.createNode("cam", f"{head_object.name()}_{node.name()}_fit_camera")
+        camera.setUserData(CAMERA_OWNER, node.path())
     camera.setFirstInput(head_object)
     camera.moveToGoodPosition()
     for parm in ("tx", "ty", "tz", "rx", "ry", "rz", "winx", "winy"):
@@ -161,7 +166,7 @@ def plate_path(plate, hip):
     was read from, leaving frame variables such as $F4 in place."""
     if hou.text.expandString("$HIP") == hip:
         return plate
-    return plate.replace("${HIP}", hip).replace("$HIP", hip)
+    return re.sub(r"\$\{HIP\}|\$HIP(?![A-Za-z0-9_])", lambda match: hip, plate)
 
 
 def _note(node, name, value):

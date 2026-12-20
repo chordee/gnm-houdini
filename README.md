@@ -246,8 +246,9 @@ Without a camera, the fit assumes one at the origin of the head's object,
 looking down -z, and estimates only its focal length. Fit then builds that
 camera next to the head's object, as `<object>_<node>_fit_camera`, parented to
 the object, with the plate's resolution, the estimated focal length, and the plate
-as its background. Look through it to check the fit. Fitting again updates the
-same camera, and the same undo removes it.
+as its background. Look through it to check the fit. Fitting the same head again
+updates the camera it built, even if the camera has been renamed. One undo
+removes it along with the fit.
 
 The server keeps results, so pressing Fit again with the same plate, camera,
 and range returns at once. `Fit Again` fits anew.
