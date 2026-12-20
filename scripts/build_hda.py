@@ -95,6 +95,34 @@ def _face_shapes_folder():
     return tab
 
 
+def _file_folder(base, label, pattern, help_text):
+    folder = hou.FolderParmTemplate(
+        base + "_folder", label, folder_type=hou.folderType.Collapsible)
+    folder.addParmTemplate(hou.StringParmTemplate(
+        base, label + " File", 1, string_type=hou.stringParmType.FileReference,
+        tags={"filechooser_pattern": pattern}, help=help_text))
+    start = hou.FloatParmTemplate(
+        base + "_start", "Start Frame", 1, default_value=(1.0,),
+        min=1.0, max=240.0, min_is_strict=False, max_is_strict=False,
+        help="The frame where the file's first sample plays.")
+    start.setConditional(hou.parmCondType.DisableWhen, '{ ' + base + ' == "" }')
+    folder.addParmTemplate(start)
+    return folder
+
+
+def _files_folder():
+    tab = hou.FolderParmTemplate("files_folder", "Files")
+    tab.addParmTemplate(_file_folder(
+        "gnm_file", "GNM", "*.npz",
+        "GNM parameters (.npz) that add to the Identity, Expression, and Pose"
+        " tabs. See the README for the format."))
+    tab.addParmTemplate(_file_folder(
+        "openxr_file", "OpenXR", "*.json",
+        "OpenXR face-tracking weights (.json) that add to the Face Shapes tab."
+        " See the README for the format."))
+    return tab
+
+
 def _sizes(names):
     return {prefix: sl.stop - sl.start
             for prefix, sl in gnm_hda.group_slices(names).items()}
@@ -152,7 +180,7 @@ def parameter_templates(model):
         pose.addParmTemplate(_vec3(parm, label, -180.0, 180.0))
     pose.addParmTemplate(_vec3("translation", "Translation", -1.0, 1.0))
 
-    return (identity, expression, _face_shapes_folder(), pose)
+    return (identity, expression, _face_shapes_folder(), pose, _files_folder())
 
 
 def build(otl_path):

@@ -1,11 +1,14 @@
 """Core logic for the GNM Head HDA. Callable headlessly via hython."""
 
 import functools
+import json
+import os
 
 import hou
 import numpy as np
 
 try:
+    from gnm.shape import gnm_common
     from gnm.shape import gnm_numpy
     from gnm.shape import semantic_sampler
 except ImportError as exc:
@@ -77,6 +80,8 @@ FACE_SHAPES = {
         "tongue_out", "tongue_up", "tongue_down", "tongue_left", "tongue_right",
     ),
 }
+
+FACE_SHAPE_NAMES = [name for names in FACE_SHAPES.values() for name in names]
 
 # GNM winds quads counter-clockwise; Houdini's front faces are clockwise.
 # Polygons and UVs must share this order or UVs land on the wrong corners.
@@ -154,6 +159,124 @@ def semantic_identity(gender, ethnicity, seed):
 def semantic_expression(label, seed):
     sampler = _sampler(semantic_sampler.ExpressionSampler)
     return sampler.sample_expression(label, rng=_rng(seed))[0]
+
+
+def _file_key(path):
+    stat = os.stat(path)
+    return path, stat.st_mtime_ns, stat.st_size
+
+
+def load_gnm_file(path):
+    return _load_gnm_file(*_file_key(path))
+
+
+@functools.lru_cache(maxsize=8)
+def _load_gnm_file(path, mtime_ns, size):
+    model = get_model()
+    shapes = {
+        "identity": (model.identity_dim,),
+        "expression": (model.expression_dim,),
+        "rotations": (model.num_joints, 3),
+        "translation": (3,),
+    }
+    with np.load(path, allow_pickle=False) as npz:
+        arrays = {name: npz[name] for name in npz.files}
+    unknown = sorted(arrays.keys() - shapes.keys() - {"version"})
+    if unknown:
+        raise ValueError(
+            f"{path}: unknown arrays {unknown}. A GNM file may hold"
+            f" {', '.join(shapes)}, and version.")
+    if "version" in arrays:
+        version = str(arrays.pop("version"))
+        if version.split(".")[0] not in ("3", "4"):
+            raise ValueError(f"{path}: version {version!r} is not GNM Head v3 or v4.")
+    data = {}
+    for name, array in arrays.items():
+        shape = shapes[name]
+        if array.shape == shape:
+            array = array[None]
+        if array.shape[1:] != shape or len(array) == 0:
+            dims = ", ".join(map(str, shape))
+            raise ValueError(
+                f"{path}: {name} has shape {array.shape}, expected ({dims})"
+                f" or (frames, {dims}).")
+        array = array.astype(np.float32)
+        if not np.isfinite(array).all():
+            raise ValueError(f"{path}: {name} has values that are not finite.")
+        data[name] = array
+    counts = {len(array) for array in data.values()} - {1}
+    if len(counts) > 1:
+        raise ValueError(
+            f"{path}: the arrays have different frame counts {sorted(counts)}."
+            " Each array needs the same count, or a single frame.")
+    return data
+
+
+def gnm_file_frame(data, frame, start):
+    if not data:
+        return {}
+    count = max(len(array) for array in data.values())
+    row = int(np.clip(np.floor(frame - start + 0.5), 0, count - 1))
+    return {name: array[min(row, len(array) - 1)] for name, array in data.items()}
+
+
+def _is_number(value, limit):
+    # NaN fails the comparison, and so does a value the array type cannot hold.
+    return isinstance(value, (int, float)) and abs(value) <= limit
+
+
+def load_openxr_file(path):
+    return _load_openxr_file(*_file_key(path))
+
+
+@functools.lru_cache(maxsize=8)
+def _load_openxr_file(path, mtime_ns, size):
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    frames = doc.get("frames") if isinstance(doc, dict) else None
+    if not isinstance(frames, list) or not frames:
+        raise ValueError(f"{path}: expected an object with a non-empty frames list.")
+    fps = doc.get("fps")
+    columns = {name: i for i, name in enumerate(FACE_SHAPE_NAMES)}
+    times = np.empty(len(frames))
+    weights = np.zeros((len(frames), len(FACE_SHAPE_NAMES)), dtype=np.float32)
+    for i, frame in enumerate(frames):
+        if not isinstance(frame, dict):
+            raise ValueError(f"{path}: frame {i} is not an object.")
+        if "time" in frame:
+            if not _is_number(frame["time"], float(np.finfo(np.float64).max)):
+                raise ValueError(f"{path}: frame {i} has a time that is not a finite number.")
+            times[i] = frame["time"]
+        elif isinstance(fps, (int, float)) and fps > 0:
+            times[i] = i / fps
+        else:
+            raise ValueError(
+                f"{path}: frame {i} has no time, so fps must be a positive number.")
+        frame_weights = frame.get("weights", {})
+        if not isinstance(frame_weights, dict):
+            raise ValueError(f"{path}: frame {i} has weights that are not an object.")
+        for name, value in frame_weights.items():
+            if name not in columns:
+                raise ValueError(f"{path}: frame {i} has an unknown weight {name!r}.")
+            if not _is_number(value, float(np.finfo(np.float32).max)):
+                raise ValueError(
+                    f"{path}: frame {i} has a {name} weight that is not a finite number.")
+            weights[i, columns[name]] = value
+    if np.any(np.diff(times) <= 0):
+        raise ValueError(f"{path}: frame times must increase.")
+    return times - times[0], weights
+
+
+def openxr_file_frame(data, frame, start, fps):
+    times, weights = data
+    return weights[int(np.argmin(np.abs(times - (frame - start) / fps)))]
+
+
+def compose_rotations(first, then):
+    # Axis-angle rotations: turn by `first`, then by `then`, per joint.
+    matrices = (gnm_common.axis_angle_to_rotation_matrix(np.asarray(then, dtype=float))
+                @ gnm_common.axis_angle_to_rotation_matrix(np.asarray(first, dtype=float)))
+    return np.asarray(gnm_common.rotation_matrix_to_axis_angles(matrices))
 
 
 def apply_offsets(base, slices, offsets):
@@ -282,6 +405,16 @@ def read_params(model, node):
                             for name in model.joint_names])
     translation = np.asarray(node.evalParmTuple("translation"), dtype=float)
 
+    from_file = {}
+    gnm_path = node.evalParm("gnm_file")
+    if gnm_path:
+        from_file = gnm_file_frame(
+            load_gnm_file(gnm_path), hou.frame(), node.evalParm("gnm_file_start"))
+    if "rotations" in from_file:
+        rotations = compose_rotations(from_file["rotations"], rotations)
+    if "translation" in from_file:
+        translation = translation + from_file["translation"]
+
     identity_vector = None
     semantic_strength = float(node.evalParm("semantic_strength"))
     if semantic_strength:
@@ -301,6 +434,14 @@ def read_params(model, node):
             weight = float(node.evalParm("shape_" + name))
             if weight:
                 face_shapes[name] = weight
+    openxr_path = node.evalParm("openxr_file")
+    if openxr_path:
+        weights = openxr_file_frame(
+            load_openxr_file(openxr_path), hou.frame(),
+            node.evalParm("openxr_file_start"), hou.fps())
+        for name, weight in zip(FACE_SHAPE_NAMES, weights):
+            if weight:
+                face_shapes[name] = face_shapes.get(name, 0.0) + float(weight)
 
     return {
         "seed": int(node.evalParm("seed")),
@@ -316,6 +457,8 @@ def read_params(model, node):
         "semantic_expression": expression_vector,
         "semantic_expression_strength": semantic_expression_strength,
         "face_shapes": face_shapes,
+        "file_identity": from_file.get("identity"),
+        "file_expression": from_file.get("expression"),
     }
 
 
@@ -330,6 +473,10 @@ def build_geometry(geo, node):
         model, params["exp_seed"], params["exp_strength"], params["expression_offsets"],
         semantic_vector=params["semantic_expression"],
         semantic_strength=params["semantic_expression_strength"])
+    if params["file_identity"] is not None:
+        identity = identity + params["file_identity"]
+    if params["file_expression"] is not None:
+        expression = expression + params["file_expression"]
     verts = np.ascontiguousarray(
         generate(model, identity, expression,
                  params["rotations"], params["translation"], params["face_shapes"]),
