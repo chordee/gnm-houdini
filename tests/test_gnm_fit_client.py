@@ -213,6 +213,13 @@ class FitClientTest(unittest.TestCase):
         self.assertEqual(self.head.parm("exp_strength").evalAtFrame(3), 2.0, "undo restores it")
         self.assertEqual(self.head.parm("strength").expression(), 'ch("../scale")')
 
+    def test_a_locked_parameter_fit_leaves_alone_does_not_stop_it(self):
+        self.head.parm("exp_strength").set(0.0)
+        self.head.parm("exp_strength").lock(True)
+        changed, _ = gnm_fit_client.apply_fit(self.head, "a.npz", 5)
+        self.assertEqual(changed, ["Identity Strength"])
+        self.assertEqual(self.head.evalParm("gnm_file"), "a.npz")
+
     def test_a_failed_fit_changes_nothing(self):
         self.head.parm("gnm_file_start").lock(True)
         with self.assertRaisesRegex(ValueError, "locked parameters: gnm_file_start"):

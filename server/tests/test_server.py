@@ -94,6 +94,14 @@ class ServerTest(unittest.TestCase):
         detail = self._submit(images, {"frames": 4}, expect=422)["detail"]
         self.assertIn("The plate has 3 frames, so it cannot give 4", detail)
 
+    def test_unequal_known_focal_lengths_are_kept(self):
+        camera = _camera(1)
+        camera["intrinsics"] = [[[80.0, 0, 32.0], [0, 100.0, 24.0], [0, 0, 1]]]
+        job = self._wait(self._submit([("photo.png", _png(value=7))], camera)["job_id"])
+        self.assertEqual(job["focal_length"], [80.0, 100.0])
+        cached = self._wait(self._submit([("photo.png", _png(value=7))], camera)["job_id"])
+        self.assertEqual((cached["cached"], cached["focal_length"]), (True, [80.0, 100.0]))
+
     def test_plate_without_a_camera(self):
         job = self._wait(self._submit([("photo.png", _png(value=2))])["job_id"])
         self.assertEqual((job["status"], job["image_size"], job["focal_length"]),

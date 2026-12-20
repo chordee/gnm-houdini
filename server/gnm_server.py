@@ -144,14 +144,17 @@ def _cache_key(files, request):
 
 def _mock_fit(frames, intrinsics):
     count = len(frames)
-    # A real fit keeps a known focal length, or starts from max(width, height).
-    focal = float(intrinsics[0, 0, 0] if intrinsics is not None else max(frames.shape[1:3]))
+    # A real fit keeps known focal lengths, or starts from max(width, height).
+    if intrinsics is not None:
+        focal = [float(intrinsics[0, 0, 0]), float(intrinsics[0, 1, 1])]
+    else:
+        focal = [float(max(frames.shape[1:3]))] * 2
     return {
         "identity": np.zeros((1, 253), np.float32),
         "expression": np.zeros((count, 383), np.float32),
         "rotations": np.zeros((count, 4, 3), np.float32),
         "translation": np.zeros((count, 3), np.float32),
-    }, [focal, focal]
+    }, focal
 
 
 def _run_fit(frames, intrinsics, world_to_camera, accurate_tracking, entry, job_id):

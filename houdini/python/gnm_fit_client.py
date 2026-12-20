@@ -148,31 +148,27 @@ def apply_fit(node, path, start, estimate=None):
     plate) of a fit without a camera, it also builds or updates the camera
     that fit assumed. It is one undo step, and undone again if any part
     fails. Returns the labels of what was zeroed or cleared, and the camera."""
-    targets = [node.parm(name) for name in ("gnm_file", "gnm_file_start", "openxr_file")]
-    targets += [node.parm(name) for name, _ in GENERATORS]
-    locked = [parm.name() for parm in targets if parm.isLocked()]
+    plan = [(node.parm("gnm_file"), path, None), (node.parm("gnm_file_start"), start, None)]
+    for name, label in GENERATORS:
+        parm = node.parm(name)
+        if parm.keyframes() or parm.eval():
+            plan.append((parm, 0.0, label))
+    openxr = node.parm("openxr_file")
+    if openxr.keyframes() or openxr.unexpandedString():
+        plan.append((openxr, "", "OpenXR File"))
+    locked = [parm.name() for parm, _, _ in plan if parm.isLocked()]
     if locked:
         raise ValueError(f"Fit cannot change locked parameters: {', '.join(locked)}.")
     try:
         with hou.undos.group(UNDO_LABEL):
-            _assign(node.parm("gnm_file"), path)
-            _assign(node.parm("gnm_file_start"), start)
-            changed = []
-            for name, label in GENERATORS:
-                parm = node.parm(name)
-                if parm.keyframes() or parm.eval():
-                    _assign(parm, 0.0)
-                    changed.append(label)
-            openxr = node.parm("openxr_file")
-            if openxr.keyframes() or openxr.unexpandedString():
-                _assign(openxr, "")
-                changed.append("OpenXR File")
+            for parm, value, _ in plan:
+                _assign(parm, value)
             camera = estimated_camera(node, *estimate) if estimate else None
     except Exception:
         if hou.undos.undoLabels()[:1] == (UNDO_LABEL,):
             hou.undos.performUndo()
         raise
-    return changed, camera
+    return [label for _, _, label in plan if label], camera
 
 
 def estimated_camera(node, focal_lengths, image_size, plate):
