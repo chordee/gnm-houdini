@@ -243,6 +243,25 @@ class GnmHdaTest(unittest.TestCase):
         self.assertEqual(params["warnings"], [
             "tongue_components is 999, but the model has only 32. Entries 32 and up do nothing."])
 
+    def test_build_geometry_returns_warnings_outside_a_cook(self):
+        import hou
+        warnings = gnm_hda.build_geometry(hou.Geometry(), FakeNode({
+            "strength": 0.0, "tongue_components": 999,
+            **{f"tongue_enable{i}": 0 for i in range(32)}}))
+        self.assertEqual(warnings, [
+            "tongue_components is 999, but the model has only 32. Entries 32 and up do nothing."])
+
+    def test_the_hda_shows_build_geometry_warnings_on_the_node(self):
+        hda = os.path.join(os.path.dirname(__file__), "..", "houdini", "otls", "gnm.gnm_head.1.0.hda")
+        hou.hda.installFile(hda)
+        geo = hou.node("/obj").createNode("geo")
+        self.addCleanup(geo.destroy)
+        head = geo.createNode("gnm::gnm_head::1.0")
+        head.parm("tongue_components").set(33)
+        head.cook(force=True)
+        warnings = [w for n in [head, *head.allSubChildren()] for w in n.warnings()]
+        self.assertTrue(any("tongue_components is 33" in w for w in warnings), warnings)
+
     def test_read_params_pose_degrees_to_radians(self):
         node = FakeNode({
             "head_rot": (0.0, 180.0, 0.0),

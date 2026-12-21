@@ -8,6 +8,7 @@ a job. The result is the GNM parameter file the HDA's Files tab reads.
 import asyncio
 import hashlib
 import io
+import itertools
 import json
 import logging
 import os
@@ -73,23 +74,24 @@ class JobStatus(BaseModel):
     cached: Optional[bool] = None
 
 
-def _read(name, data):
+def _read(name, data, limit):
     import mediapy
     suffix = pathlib.PurePath(name).suffix.lower()
     if suffix in VIDEO_SUFFIXES:
         path = OUTPUT_DIR / f"upload-{uuid.uuid4().hex}{suffix}"
         path.write_bytes(data)
         try:
-            return np.asarray(mediapy.read_video(str(path)))
+            with mediapy.VideoReader(str(path)) as reader:
+                return np.array(list(itertools.islice(reader, limit)))
         finally:
             path.unlink()
     from PIL import Image
     return np.asarray(Image.open(io.BytesIO(data)).convert("RGB"))[None]
 
 
-def _decode(name, data):
+def _decode(name, data, limit):
     try:
-        frames = _read(name, data)
+        frames = _read(name, data, limit)
     except Exception as exc:  # PIL, ffmpeg, and mediapy each raise their own errors
         raise ValueError(f"{name}: not a readable image or video ({exc}).") from exc
     if frames.ndim != 4 or len(frames) == 0:
@@ -97,15 +99,17 @@ def _decode(name, data):
     return frames
 
 
-def _plate_frames(files):
-    """Decodes the uploaded plate into (F, H, W, 3) uint8 frames."""
+def _plate_frames(files, limit=None):
+    """Decodes the plate's first `limit` frames, or all of them, into
+    (F, H, W, 3) uint8 frames."""
     if any(pathlib.PurePath(f[0]).suffix.lower() in VIDEO_SUFFIXES for f in files) and len(files) > 1:
         raise ValueError("Send one video, or one or more images, not both.")
-    frames = [_decode(name, data) for name, data in files]
+    frames = [_decode(name, data, limit) for name, data in files[:limit]]
     sizes = {frame.shape[1:3] for frame in frames}
     if len(sizes) > 1:
         raise ValueError(f"The plate's images differ in size: {sorted(sizes)}.")
-    return np.concatenate(frames)[..., :3].astype(np.uint8)
+    frames = frames[0] if len(frames) == 1 else np.concatenate(frames)
+    return frames[..., :3].astype(np.uint8, copy=False)
 
 
 def _cameras(request, frames):
@@ -126,6 +130,8 @@ def _cameras(request, frames):
         raise ValueError(
             f"The camera's image size {request.image_size} is not the plate's"
             f" {[width, height]}. The intrinsics are in pixels of the plate.")
+    if not (np.isfinite(intrinsics).all() and np.isfinite(world_to_camera).all()):
+        raise ValueError("The cameras hold NaN or infinite values.")
     if not np.allclose(intrinsics, intrinsics[0], rtol=1e-6, atol=1e-6):
         raise ValueError("The intrinsics change between frames; the focal length must be fixed.")
     return intrinsics, world_to_camera
@@ -214,12 +220,13 @@ async def fit(plate: list[UploadFile] = File(...), request: str = Form("{}")) ->
     try:
         fit_request = FitRequest.model_validate_json(request)
         files = [(upload.filename or "", await upload.read()) for upload in plate]
-        frames = await asyncio.to_thread(_plate_frames, files)
-        if fit_request.frames is not None:
-            if not 0 < fit_request.frames <= len(frames):
-                raise ValueError(
-                    f"The plate has {len(frames)} frames, so it cannot give {fit_request.frames}.")
-            frames = frames[:fit_request.frames]
+        if fit_request.frames is not None and fit_request.frames < 1:
+            raise ValueError(f"frames must be at least 1, not {fit_request.frames}.")
+        # Keeps only the frames the fit uses, so a long video stays small in memory.
+        frames = await asyncio.to_thread(_plate_frames, files, fit_request.frames)
+        if fit_request.frames is not None and len(frames) < fit_request.frames:
+            raise ValueError(
+                f"The plate has {len(frames)} frames, so it cannot give {fit_request.frames}.")
         intrinsics, world_to_camera = _cameras(fit_request, frames)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

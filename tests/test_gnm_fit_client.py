@@ -368,6 +368,66 @@ class FitClientTest(unittest.TestCase):
         self.assertEqual(self.head.evalParm("gnm_file"), "")
         self.assertEqual(self.head.evalParm("strength"), 1.0)
 
+    def test_a_job_left_behind_is_cancelled_on_the_server(self):
+        def deleted():
+            self.head.destroy()
+
+        def newer_fit():
+            self.head.parm("fit_job").set("job-2")
+
+        for leave in (deleted, newer_fit):
+            with self.subTest(leave.__name__):
+                if leave is newer_fit:
+                    self.head = self.geo.createNode("gnm::gnm_head::1.0")
+
+                def wait(url, job_id, keep_waiting):
+                    leave()
+                    self.assertFalse(keep_waiting({"status": "running", "elapsed": 1.0}))
+
+                messages, cancelled = self._press_fit(
+                    submit=lambda url, paths, request: "job-1", wait=wait)
+                self.assertEqual((messages, cancelled), ([], ["job-1"]))
+
+    def test_fit_needs_a_server_and_a_download_folder(self):
+        from unittest import mock
+        self.head.parm("fit_plate").set(self._files("photo.png") + "/photo.png")
+        hou.putenv("GNM_EMPTY_FOLDER", "")
+        for name, value, text in (("fit_server", "", "Set Server"),
+                                  ("fit_output", "", "Set Download Folder"),
+                                  ("fit_output", "$GNM_EMPTY_FOLDER", "Set Download Folder")):
+            with self.subTest(name=name, value=value), \
+                    mock.patch.object(gnm_fit_client, "_message") as message, \
+                    mock.patch.object(gnm_fit_client, "_follow") as follow:
+                self.head.parm("fit_server").set("http://unused")
+                self.head.parm("fit_output").set("$HIP/gnm_fit")
+                self.head.parm(name).set(value)
+                gnm_fit_client.fit(self.head)
+                follow.assert_not_called()
+                self.assertIn(text, message.call_args.args[0])
+                self.assertEqual(self.head.evalParm("fit_job"), "")
+
+    def test_a_broken_download_leaves_no_file(self):
+        from unittest import mock
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def raise_for_status(self):
+                pass
+
+            def iter_content(self, chunk_size):
+                yield b"part of a result"
+                raise ConnectionError("the connection dropped")
+
+        with mock.patch.object(gnm_fit_client.requests, "get", return_value=Response()), \
+                self.assertRaises(ConnectionError):
+            gnm_fit_client.download("http://unused", "abcdef123456", self.folder.name)
+        self.assertEqual(os.listdir(self.folder.name), [])
+
     def test_a_failed_upload_is_reported(self):
         def submit(url, paths, request):
             raise ValueError("The camera's image size is not the plate's.")
