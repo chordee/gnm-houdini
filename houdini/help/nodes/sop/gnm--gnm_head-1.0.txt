@@ -201,7 +201,7 @@ Fit Again:
 
 Fit:
     #id: fit_run
-    Uploads the plate and camera to the server in the background. When done, fills in __GNM File__ and __Start Frame__ and zeroes additive parameters on every frame in one undo step.
+    Uploads the plate and camera to the server in the background. When done, fills in __GNM File__ and __Start Frame__, sets __Strength__, __Exp Strength__, and both __Semantic Strength__ parameters to `0`, and clears __OpenXR File__, on every frame and in one undo step. Component offsets, __Face Shapes__, and __Pose__ stay as they are.
 
 Cancel:
     #id: fit_cancel

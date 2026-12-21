@@ -30,7 +30,7 @@ GNM itself is an external dependency: this repository holds no GNM code or model
 - **Houdini 22** (tested with 22.0.429, bundled Python 3.13, NumPy 2.3). Houdini 21 does not work because GNM requires Python 3.12 or newer and Houdini 21 bundles 3.11.
 - **GNM clone** from https://github.com/google/GNM (tested at commit `90ba15b`, 2026-12-19; oldest supported commit is `029b771`, 2026-12-17, the first with GNM Head v4).
 
-The commands below invoke `hython`, Houdini's bundled Python interpreter in Houdini's `bin/` directory.
+The commands below invoke `hython`, Houdini's bundled Python interpreter in Houdini's `bin/` directory. Add that directory to your `PATH`, or call `hython` by its full path.
 
 ## Installation
 

@@ -42,7 +42,7 @@ Mock mode returns neutral parameters, one row per frame.
 
 ### `request` JSON schema
 
-The HDA builds this payload in `fit_request` (`houdini/python/gnm_fit_client.py`). It holds the camera at each frame in OpenCV's convention (see `opencv_camera` in `houdini/python/gnm_camera.py`), with `world_to_camera` taken from the head's parent object:
+The HDA builds this payload in `fit_request` (`houdini/python/gnm_fit_client.py`). For each frame, `intrinsics` and the camera's OpenCV world-to-camera matrix come from `opencv_camera` in `houdini/python/gnm_camera.py`. The `world_to_camera` it sends is that matrix times the head's parent object-to-world matrix (`world_to_camera @ object_to_world`), so it maps the head's object space into the camera:
 
 ```json
 {
