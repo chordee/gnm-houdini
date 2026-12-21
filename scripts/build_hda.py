@@ -115,11 +115,11 @@ def _files_folder():
     tab.addParmTemplate(_file_folder(
         "gnm_file", "GNM", "*.npz",
         "GNM parameters (.npz) that add to the Identity, Expression, and Pose"
-        " tabs. See the README for the format."))
+        " tabs. See docs/file-formats.md for the format."))
     tab.addParmTemplate(_file_folder(
         "openxr_file", "OpenXR", "*.json",
         "OpenXR face-tracking weights (.json) that add to the Face Shapes tab."
-        " See the README for the format."))
+        " See docs/file-formats.md for the format."))
     return tab
 
 
@@ -132,7 +132,7 @@ def _prediction_folder():
     tab = hou.FolderParmTemplate("prediction_folder", "Prediction")
     tab.addParmTemplate(hou.StringParmTemplate(
         "fit_server", "Server", 1, default_value=("http://localhost:8002",),
-        help="The GNM Prediction server. See server/ in the README."))
+        help="The GNM Prediction server. See server/README.md."))
     tab.addParmTemplate(hou.StringParmTemplate(
         "fit_plate", "Plate", 1, string_type=hou.stringParmType.FileReference,
         tags={"filechooser_pattern": "*.jpg *.jpeg *.png *.tif *.tiff *.bmp"

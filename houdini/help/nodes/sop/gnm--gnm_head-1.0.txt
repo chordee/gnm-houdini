@@ -1,0 +1,217 @@
+= GNM Head =
+
+#type: node
+#context: sop
+#namespace: gnm
+#internal: gnm_head
+#version: 1.0
+#tags: gnm, head, character, face
+
+"""Generates a parametric 3D human head mesh from Google's GNM Head model."""
+
+This node evaluates the GNM Head NumPy backend inside SOPs and outputs a consistent-topology quad mesh with per-vertex UDIM UVs.
+
+Identity, expression, semantic sampling, face shapes, pose, and file inputs all add together. Set __Strength__ on the __Identity__ tab to `0` when you want only a semantic identity, manual offsets, or a file to drive the head.
+
+== UV layout ==
+
+    Tile ||
+        Part ||
+
+    1001 |
+        Skin
+    1002 |
+        Left eye interior: sclera, iris, and pupil
+    1003 |
+        Left eye exterior: cornea
+    1004 |
+        Right eye interior
+    1005 |
+        Right eye exterior
+    1006 |
+        Upper and lower teeth and gums
+    1007 |
+        Tongue
+
+@parameters
+
+== Identity ==
+
+Seed:
+    #id: seed
+    Random seed for the base identity vector.
+
+Strength:
+    #id: strength
+    Multiplier on the random base identity. Set to `0` for the average template face.
+
+Head Components:
+    #id: head_components
+    Number of exposed per-component head identity offsets (max 170). Entry N always controls component N; lower numbers cause larger global changes. Each row has an __Enable__ toggle that mutes the offset without losing its value or keyframes.
+
+Eyeball 0:
+    #id: eyes_val0
+    Offset for identity eye component 0.
+
+Eyeball 1:
+    #id: eyes_val1
+    Offset for identity eye component 1.
+
+Eyeball 2:
+    #id: eyes_val2
+    Offset for identity eye component 2.
+
+Teeth Components:
+    #id: teeth_components
+    Number of exposed per-component teeth identity offsets (max 80). Each row has an __Enable__ toggle.
+
+Gender:
+    #id: semantic_gender
+    Gender class for semantic identity sampling.
+
+Ethnicity:
+    #id: semantic_ethnicity
+    Ethnicity class for semantic identity sampling.
+
+Semantic Seed:
+    #id: semantic_seed
+    Random seed for the semantic identity sampler. Change it to generate another face with the same labels.
+
+Semantic Strength:
+    #id: semantic_strength
+    Multiplier on the sampled semantic identity. It adds on top of the random seed base and slider offsets.
+
+== Expression ==
+
+Exp Seed:
+    #id: exp_seed
+    Random seed for the base expression vector.
+
+Exp Strength:
+    #id: exp_strength
+    Multiplier on the random base expression. Set to `0` for neutral.
+
+Left Eye Components:
+    #id: lefteye_components
+    Number of exposed left eye region expression offsets (max 100). Each row has an __Enable__ toggle.
+
+Right Eye Components:
+    #id: righteye_components
+    Number of exposed right eye region expression offsets (max 100). Each row has an __Enable__ toggle.
+
+Lower Face Components:
+    #id: lowerface_components
+    Number of exposed lower face expression offsets (max 150). Each row has an __Enable__ toggle.
+
+Tongue Components:
+    #id: tongue_components
+    Number of exposed tongue expression offsets (max 32). Component 0 is `tongue_mean` (the tongue's average offset); components 1 to 31 are statistical basis offsets. Each row has an __Enable__ toggle.
+
+Iris:
+    #id: iris_val
+    Offset for pupil dilation (`pupils` component 0).
+
+Expression Label:
+    #id: semantic_expression_label
+    Named expression class for semantic expression sampling.
+
+Semantic Seed:
+    #id: semantic_expression_seed
+    Random seed for the semantic expression sampler.
+
+Semantic Strength:
+    #id: semantic_expression_strength
+    Multiplier on the sampled semantic expression. It adds on top of the random base and slider offsets.
+
+== Face Shapes ==
+
+The __Face Shapes__ tab exposes 68 named `XR_ANDROID_face_tracking` shapes from `0` to `1`, grouped into __Brows__, __Eyes__, __Cheeks and Nose__, __Jaw__, __Mouth__, and __Tongue__. They add on top of the __Expression__ tab before skinning so they follow the __Pose__ tab.
+
+`L` and `R` refer to the character's own left and right. `T` and `B` mean top and bottom. The __Eyes Look__ shapes move only the eyelids; rotate the eyeballs on the __Pose__ tab.
+
+== Pose ==
+
+Neck Rotation:
+    #id: neck_rot
+    Axis-angle neck rotation in degrees.
+
+Head Rotation:
+    #id: head_rot
+    Axis-angle head rotation in degrees.
+
+Left Eye Rotation:
+    #id: lefteye_rot
+    Axis-angle left eyeball rotation in degrees.
+
+Right Eye Rotation:
+    #id: righteye_rot
+    Axis-angle right eyeball rotation in degrees.
+
+Translation:
+    #id: translation
+    Global translation applied after skinning.
+
+== Files ==
+
+GNM File:
+    #id: gnm_file
+    Path to a `.npz` archive holding `identity`, `expression`, `rotations`, `translation`, and optional `version`. Values add to the __Identity__, __Expression__, and __Pose__ tabs. See `docs/file-formats.md` in the repository for the schema.
+
+Start Frame:
+    #id: gnm_file_start
+    Scene frame where the first sample of __GNM File__ plays. Samples use nearest-frame lookup and hold outside the file range.
+
+OpenXR File:
+    #id: openxr_file
+    Path to a `.json` file of OpenXR face-tracking weights. Values add to the __Face Shapes__ tab. See `docs/file-formats.md` in the repository for the schema.
+
+Start Frame:
+    #id: openxr_file_start
+    Scene frame where the first sample of __OpenXR File__ plays. Frames are matched by time so recording frame rates may differ from the scene rate.
+
+== Prediction ==
+
+Server:
+    #id: fit_server
+    URL of the GNM Prediction server. See `server/README.md` in the repository for Docker setup and API details.
+
+Plate:
+    #id: fit_plate
+    Path to an undistorted photo, video, or image sequence (such as `frame_$F4.jpg`) at the camera's resolution. JPEG, PNG, TIFF, and BMP are supported; EXR is not.
+
+Camera:
+    #id: fit_camera
+    Camera that shot the plate. Its focal length must stay fixed and the head's parent object must not scale. Leave empty to estimate a camera at the parent object's origin.
+
+Frame Range:
+    #id: fit_range
+    First and last scene frame for the plate. Plate frame 0 sits at the first frame; a photo uses only the first frame.
+
+Download Folder:
+    #id: fit_output
+    Directory where fitted `.npz` files are saved.
+
+Accurate Tracking:
+    #id: fit_accurate
+    For video plates, track the face with the larger landmark model throughout instead of the faster tracker. Several times slower; use it when the default tracking loses the face.
+
+Fit Again:
+    #id: fit_force
+    Bypass the server cache and run a fresh fit for identical requests.
+
+Fit:
+    #id: fit_run
+    Uploads the plate and camera to the server in the background. When done, fills in __GNM File__ and __Start Frame__, sets __Strength__, __Exp Strength__, and both __Semantic Strength__ parameters to `0`, and clears __OpenXR File__, on every frame and in one undo step. Component offsets, __Face Shapes__, and __Pose__ stay as they are.
+
+Cancel:
+    #id: fit_cancel
+    Stops waiting for the active job and cancels it on the server.
+
+Status:
+    #id: fit_status
+    Current progress or error message for the latest fit job.
+
+@outputs
+
+Head mesh:
+    17,821 points and 17,662 quads with a per-vertex `uv` attribute laid out across UDIM tiles 1001 to 1007.
