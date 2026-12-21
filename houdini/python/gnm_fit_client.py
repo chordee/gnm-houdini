@@ -253,9 +253,10 @@ def fit(node):
         url = _server(node)
         folder = node.parm("fit_output").unexpandedString()
         folder = folder.rstrip("/\\") or folder
+        expanded_folder = hou.text.expandString(folder)
         if not url:
             raise ValueError("Set Server to the GNM Prediction server.")
-        if not folder:
+        if not expanded_folder:
             raise ValueError("Set Download Folder, where the fit is saved.")
         paths, frames = plate_frames(node)
         request = fit_request(node, frames)
@@ -272,7 +273,7 @@ def fit(node):
     threading.Thread(
         target=_follow,
         args=(node, url, ticket, paths, request, frames[0], plate,
-              hou.text.expandString("$HIP"), folder, hou.text.expandString(folder)),
+              hou.text.expandString("$HIP"), folder, expanded_folder),
         daemon=True).start()
 
 

@@ -391,13 +391,16 @@ class FitClientTest(unittest.TestCase):
     def test_fit_needs_a_server_and_a_download_folder(self):
         from unittest import mock
         self.head.parm("fit_plate").set(self._files("photo.png") + "/photo.png")
-        for name, text in (("fit_server", "Set Server"), ("fit_output", "Set Download Folder")):
-            with self.subTest(name), \
+        hou.putenv("GNM_EMPTY_FOLDER", "")
+        for name, value, text in (("fit_server", "", "Set Server"),
+                                  ("fit_output", "", "Set Download Folder"),
+                                  ("fit_output", "$GNM_EMPTY_FOLDER", "Set Download Folder")):
+            with self.subTest(name=name, value=value), \
                     mock.patch.object(gnm_fit_client, "_message") as message, \
                     mock.patch.object(gnm_fit_client, "_follow") as follow:
                 self.head.parm("fit_server").set("http://unused")
                 self.head.parm("fit_output").set("$HIP/gnm_fit")
-                self.head.parm(name).set("")
+                self.head.parm(name).set(value)
                 gnm_fit_client.fit(self.head)
                 follow.assert_not_called()
                 self.assertIn(text, message.call_args.args[0])
