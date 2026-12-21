@@ -471,6 +471,7 @@ def read_params(model, node):
 
 
 def build_geometry(geo, node):
+    """Writes the head into geo and returns warnings for the node to show."""
     model = get_model()
     params = read_params(model, node)
     identity = compose_identity(
@@ -491,5 +492,4 @@ def build_geometry(geo, node):
         dtype=np.float32)
     geo.copy(_template_geometry())
     geo.setPointFloatAttribValuesFromString("P", verts)
-    for warning in params["warnings"]:
-        hou.pwd().addWarning(warning)
+    return params["warnings"]

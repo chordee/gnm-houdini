@@ -12,7 +12,8 @@ from gnm.shape import semantic_sampler
 
 PY_SOP_CODE = """import gnm_hda
 node = hou.pwd()
-gnm_hda.build_geometry(node.geometry(), node.parent())
+for warning in gnm_hda.build_geometry(node.geometry(), node.parent()):
+    node.addWarning(warning)
 """
 
 ORDER_HELP = (

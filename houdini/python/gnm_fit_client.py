@@ -126,11 +126,18 @@ def download(url, job_id, folder):
     """Saves the job's result in `folder` and returns its file name."""
     os.makedirs(folder, exist_ok=True)
     name = f"gnm_fit_{job_id[:8]}.npz"
-    with requests.get(f"{url}/jobs/{job_id}/download", timeout=600, stream=True) as response:
-        response.raise_for_status()
-        with open(os.path.join(folder, name), "wb") as handle:
-            for chunk in response.iter_content(chunk_size=1 << 20):
-                handle.write(chunk)
+    path = os.path.join(folder, name)
+    partial = path + ".partial"  # so a broken download leaves no file behind
+    try:
+        with requests.get(f"{url}/jobs/{job_id}/download", timeout=600, stream=True) as response:
+            response.raise_for_status()
+            with open(partial, "wb") as handle:
+                for chunk in response.iter_content(chunk_size=1 << 20):
+                    handle.write(chunk)
+        os.replace(partial, path)
+    finally:
+        if os.path.exists(partial):
+            os.remove(partial)
     return name
 
 
@@ -243,6 +250,12 @@ def fit(node):
     """The Fit button: reads the plate and camera here, then sends and follows
     the job on a thread, so a large upload does not hold up Houdini."""
     try:
+        url = _server(node)
+        folder = node.parm("fit_output").unexpandedString().rstrip("/\\")
+        if not url:
+            raise ValueError("Set Server to the GNM Prediction server.")
+        if not folder:
+            raise ValueError("Set Download Folder, where the fit is saved.")
         paths, frames = plate_frames(node)
         request = fit_request(node, frames)
     except ValueError as exc:
@@ -255,10 +268,9 @@ def fit(node):
     ticket = f"sending-{uuid.uuid4().hex[:8]}"
     _note(node, "fit_job", ticket)
     _note(node, "fit_status", f"Sending {len(paths)} file(s)")
-    folder = node.parm("fit_output").unexpandedString().rstrip("/")
     threading.Thread(
         target=_follow,
-        args=(node, _server(node), ticket, paths, request, frames[0], plate,
+        args=(node, url, ticket, paths, request, frames[0], plate,
               hou.text.expandString("$HIP"), folder, hou.text.expandString(folder)),
         daemon=True).start()
 
@@ -273,7 +285,10 @@ def _follow(node, url, ticket, paths, request, start, plate, hip, folder, expand
     owner = [ticket]
 
     def current():
-        return node.evalParm("fit_job") == owner[0]
+        try:
+            return node.evalParm("fit_job") == owner[0]
+        except hou.ObjectWasDeleted:  # the node was deleted, or another scene opened
+            return False
 
     def report(text):
         if current():
@@ -302,7 +317,10 @@ def _follow(node, url, ticket, paths, request, start, plate, hip, folder, expand
             _cancel_on_server(url, job_id)
             return
         status = wait(url, job_id, keep_waiting)
-        if status is None or not on_main(current):
+        if status is None:  # Cancel, a newer Fit, or the node is gone
+            _cancel_on_server(url, job_id)
+            return
+        if not on_main(current):
             return
         if status["status"] != "done":
             on_main(fail if status["status"] == "failed" else report,

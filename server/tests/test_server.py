@@ -94,6 +94,20 @@ class ServerTest(unittest.TestCase):
         detail = self._submit(images, {"frames": 4}, expect=422)["detail"]
         self.assertIn("The plate has 3 frames, so it cannot give 4", detail)
 
+    def test_only_the_frames_asked_for_are_decoded(self):
+        import mediapy
+        video = np.stack([np.full((48, 64, 3), 40 * i, np.uint8) for i in range(5)])
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder, "clip.mp4")
+            mediapy.write_video(path, video, fps=10)
+            data = path.read_bytes()
+        frames = self.server._plate_frames([("clip.mp4", data)], 2)
+        self.assertEqual(frames.shape, (2, 48, 64, 3))
+        np.testing.assert_allclose(frames.mean(axis=(1, 2, 3)), [0, 40], atol=4)
+        held = frames if frames.base is None else frames.base
+        self.assertEqual(held.nbytes, frames.nbytes)  # keeps no more than it returns
+        self.assertEqual(len(self.server._plate_frames([("clip.mp4", data)])), 5)
+
     def test_unequal_known_focal_lengths_are_kept(self):
         camera = _camera(1)
         camera["intrinsics"] = [[[80.0, 0, 32.0], [0, 100.0, 24.0], [0, 0, 1]]]
@@ -121,7 +135,11 @@ class ServerTest(unittest.TestCase):
         two = [("a.png", _png()), ("b.png", _png())]
         changing = _camera(2)
         changing["intrinsics"][1] = [[90.0, 0, 32], [0, 90.0, 24], [0, 0, 1]]
+        unfinite = _camera(1)
+        unfinite["world_to_camera"][0] = [[float("nan")] * 4] * 4
         for images, request, message in (
+            ([("a.png", _png())], unfinite, "NaN or infinite"),
+            ([("a.png", _png())], {"frames": 0}, "frames must be at least 1"),
             (two, _camera(1), "The plate has 2 frames"),
             ([("a.png", _png())], _camera(1, width=100), "image size [100, 48]"),
             (two, changing, "focal length must be fixed"),

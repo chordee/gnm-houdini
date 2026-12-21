@@ -7,7 +7,7 @@ The **Prediction** tab on `gnm::gnm_head::1.0` fits the head mesh to a photo, a 
 1. Set **Plate** to a photo, a video, or an image sequence such as `$HIP/plate/frame_$F4.jpg`. JPEG, PNG, TIFF, and BMP images work; EXR does not. Use an undistorted plate.
 2. Set **Camera** to the camera that shot the plate, such as a matchmoved camera. Match its resolution to the plate. The camera may move between frames, but its focal length must stay fixed. The head's parent object may move and rotate, but must not scale, shear, or mirror. Leave **Camera** empty to estimate a camera instead (see [Estimated camera](#estimated-camera)).
 3. Set **Frame Range**. Plate frame 0 sits at the first frame of **Frame Range**, and each subsequent frame maps to the next Houdini frame, matching the **Files** tab. A photo uses only the first frame. A video should match the scene frame rate.
-4. Click **Fit**. **Status** tracks the job while Houdini stays responsive. Click **Cancel** to stop waiting.
+4. Click **Fit**. **Status** tracks the job while Houdini stays responsive. Click **Cancel** to stop waiting. Cancel, a newer **Fit**, deleting the node, and opening another scene all cancel the running job on the server. **Fit** stops before sending anything when **Server** or **Download Folder** is empty.
 
 ## How results apply to the node
 

@@ -189,7 +189,7 @@ Frame Range:
 
 Download Folder:
     #id: fit_output
-    Directory where fitted `.npz` files are saved.
+    Directory where fitted `.npz` files are saved. __Fit__ needs it set.
 
 Accurate Tracking:
     #id: fit_accurate
@@ -205,7 +205,7 @@ Fit:
 
 Cancel:
     #id: fit_cancel
-    Stops waiting for the active job and cancels it on the server.
+    Stops waiting for the active job and cancels it on the server. A newer __Fit__, deleting the node, or opening another scene cancels it too.
 
 Status:
     #id: fit_status
