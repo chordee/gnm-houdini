@@ -126,7 +126,7 @@ def download(url, job_id, folder):
     """Saves the job's result in `folder` and returns its file name."""
     os.makedirs(folder, exist_ok=True)
     name = f"gnm_fit_{job_id[:8]}.npz"
-    path = os.path.join(folder, name)
+    path = f"{folder}/{name}"  # as result_path builds it; os.path.join("D:", name) is drive-relative
     partial = path + ".partial"  # so a broken download leaves no file behind
     try:
         with requests.get(f"{url}/jobs/{job_id}/download", timeout=600, stream=True) as response:
@@ -251,7 +251,8 @@ def fit(node):
     the job on a thread, so a large upload does not hold up Houdini."""
     try:
         url = _server(node)
-        folder = node.parm("fit_output").unexpandedString().rstrip("/\\")
+        folder = node.parm("fit_output").unexpandedString()
+        folder = folder.rstrip("/\\") or folder
         if not url:
             raise ValueError("Set Server to the GNM Prediction server.")
         if not folder:

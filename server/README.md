@@ -53,7 +53,7 @@ The HDA builds this payload in `fit_request` (`houdini/python/gnm_fit_client.py`
 }
 ```
 
-- `frames` (optional): use only the first `frames` frames from a longer video or image sequence. The server decodes only those frames.
+- `frames` (optional): use only the first `frames` frames from a longer video or image sequence. The server keeps only those frames in memory, though it still reads the whole video once to count its frames.
 - `accurate_tracking` (optional boolean): track video with the large landmark model, matching the **Accurate Tracking** toggle on the HDA.
 - `force` (optional boolean): ignore cached results and fit again.
 - `image_size` must match the plate's `[width, height]` in pixels.

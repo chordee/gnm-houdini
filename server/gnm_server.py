@@ -222,7 +222,7 @@ async def fit(plate: list[UploadFile] = File(...), request: str = Form("{}")) ->
         files = [(upload.filename or "", await upload.read()) for upload in plate]
         if fit_request.frames is not None and fit_request.frames < 1:
             raise ValueError(f"frames must be at least 1, not {fit_request.frames}.")
-        # Decodes only the frames the fit uses, so a long video stays small.
+        # Keeps only the frames the fit uses, so a long video stays small in memory.
         frames = await asyncio.to_thread(_plate_frames, files, fit_request.frames)
         if fit_request.frames is not None and len(frames) < fit_request.frames:
             raise ValueError(
