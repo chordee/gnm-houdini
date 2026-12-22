@@ -1,0 +1,112 @@
+= GNM Body =
+
+#type: node
+#context: sop
+#namespace: gnm
+#internal: gnm_body
+#version: 1.0
+#tags: gnm, body, character, human
+
+"""Generates a parametric 3D human body mesh from Google's GNM Body model."""
+
+This node evaluates the GNM Body NumPy backend inside SOPs and outputs a consistent-topology quad mesh of the full body, head, and hands. The body stands in an A-pose with its feet on the floor, in meters.
+
+The random seed and the offsets add together. Set __Strength__ on the __Identity__ tab to `0` to start from the average body.
+
+NOTE:
+    GNM Body is a preview from Google. This node outputs the rest pose only. Identity values from GNM Head do not fit this model, but expression values do.
+
+@parameters
+
+== Identity ==
+
+Seed:
+    #id: seed
+    Random seed for the base identity vector.
+
+Strength:
+    #id: strength
+    Multiplier on the random base identity. Set to `0` for the average body.
+
+Skeleton Components:
+    #id: skeleton_components
+    Number of exposed skeleton offsets (max 61). Each one changes many bones together, in proportions found in people. Component 0 is overall height and component 1 is mostly arm length. Each row has an __Enable__ toggle that mutes the offset without losing its value or keyframes.
+
+Body Components:
+    #id: body_components
+    Number of exposed body shape offsets (max 100). They change the soft tissue and keep the bones. Each row has an __Enable__ toggle.
+
+Face Components:
+    #id: face_components
+    Number of exposed face identity offsets (max 100). Each row has an __Enable__ toggle.
+
+Teeth Components:
+    #id: teeth_components
+    Number of exposed teeth identity offsets (max 80). Each row has an __Enable__ toggle.
+
+Hand Components:
+    #id: hand_components
+    Number of exposed hand shape offsets (max 8), shared by both hands. Each row has an __Enable__ toggle.
+
+Eyeball 0:
+    #id: eyes_val0
+    Offset for identity eye component 0.
+
+Eyeball 1:
+    #id: eyes_val1
+    Offset for identity eye component 1.
+
+Eyeball 2:
+    #id: eyes_val2
+    Offset for identity eye component 2. Its effect is too small to see.
+
+=== Bone Lengths ===
+
+One slider for each of the 61 bones, grouped by body part. `0.1` makes the bone 10% longer and `-0.1` makes it 10% shorter, on top of the seed and __Skeleton Components__. Left and right are separate, so set both to keep the body symmetric.
+
+== Expression ==
+
+Exp Seed:
+    #id: exp_seed
+    Random seed for the base expression vector.
+
+Exp Strength:
+    #id: exp_strength
+    Multiplier on the random base expression. Set to `0` for neutral.
+
+Left Eye Components:
+    #id: lefteye_components
+    Number of exposed left eye region expression offsets (max 100). Each row has an __Enable__ toggle.
+
+Right Eye Components:
+    #id: righteye_components
+    Number of exposed right eye region expression offsets (max 100). Each row has an __Enable__ toggle.
+
+Lower Face Components:
+    #id: lowerface_components
+    Number of exposed lower face expression offsets (max 150). Each row has an __Enable__ toggle.
+
+Tongue Components:
+    #id: tongue_components
+    Number of exposed tongue expression offsets (max 32). Component 0 is `tongue_mean` (the tongue's average offset); components 1 to 31 are statistical basis offsets. Each row has an __Enable__ toggle.
+
+Iris:
+    #id: iris_val
+    Offset for pupil dilation (`pupils` component 0).
+
+Expression Label:
+    #id: semantic_expression_label
+    Named expression class for semantic expression sampling.
+
+Semantic Seed:
+    #id: semantic_expression_seed
+    Random seed for the semantic expression sampler.
+
+Semantic Strength:
+    #id: semantic_expression_strength
+    Multiplier on the sampled semantic expression. It adds on top of the random base and slider offsets.
+
+@outputs
+
+Body mesh:
+    37,105 points and 37,000 quads with a per-vertex `uv` attribute laid out across UDIM tiles 1001 to 1007, and 50 point groups such as `head`, `left_hand`, and `tongue`. Tile 1001 is the skin of the whole body; tiles 1002 to 1007 match GNM Head.

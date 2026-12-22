@@ -10,9 +10,9 @@ import hou
 import gnm_hda
 from gnm.shape import semantic_sampler
 
-PY_SOP_CODE = """import gnm_hda
+PY_SOP_CODE = """import {module}
 node = hou.pwd()
-for warning in gnm_hda.build_geometry(node.geometry(), node.parent()):
+for warning in {module}.build_geometry(node.geometry(), node.parent()):
     node.addWarning(warning)
 """
 
@@ -31,7 +31,7 @@ def _enum_menu(name, label, enum_class):
         menu_labels=tuple(item.replace("_", " ").title() for item in items))
 
 
-def _slider(name, label):
+def slider(name, label):
     return hou.FloatParmTemplate(
         name, label, 1,
         default_value=(0.0,),
@@ -40,14 +40,14 @@ def _slider(name, label):
     )
 
 
-def _strength(name, label, default=0.0):
+def strength_parm(name, label, default=0.0):
     return hou.FloatParmTemplate(
         name, label, 1, default_value=(default,),
         min=0.0, max=2.0, min_is_strict=False, max_is_strict=False,
     )
 
 
-def _multiparm_block(base, label, size):
+def multiparm_block(base, label, size):
     folder = hou.FolderParmTemplate(
         base + "_components",
         f"{label} Components (max {size})",
@@ -59,7 +59,7 @@ def _multiparm_block(base, label, size):
         help="Off ignores this component's offset but keeps its value and keys.",
     )
     enable.setJoinWithNext(True)
-    value = _slider(base + "_val#", "Component #")
+    value = slider(base + "_val#", "Component #")
     value.setConditional(
         hou.parmCondType.DisableWhen, "{ " + base + "_enable# == 0 }")
     folder.addParmTemplate(enable)
@@ -176,43 +176,23 @@ def _sizes(names):
             for prefix, sl in gnm_hda.group_slices(names).items()}
 
 
-def parameter_templates(model):
-    id_sizes = _sizes(model.identity_names)
+def expression_folder(model):
     exp_sizes = _sizes(model.expression_names)
-
-    identity = hou.FolderParmTemplate("identity_folder", "Identity")
-    identity.addParmTemplate(
-        hou.IntParmTemplate("seed", "Seed", 1, default_value=(0,)))
-    identity.addParmTemplate(_strength("strength", "Strength", default=1.0))
-    identity.addParmTemplate(
-        _multiparm_block("head", "Head", id_sizes["head"]))
-    for i in range(id_sizes["eyes"]):
-        identity.addParmTemplate(_slider(f"eyes_val{i}", f"Eyeball {i}"))
-    identity.addParmTemplate(
-        _multiparm_block("teeth", "Teeth", id_sizes["teeth"]))
-    identity.addParmTemplate(
-        _enum_menu("semantic_gender", "Gender", semantic_sampler.Gender))
-    identity.addParmTemplate(
-        _enum_menu("semantic_ethnicity", "Ethnicity", semantic_sampler.Ethnicity))
-    identity.addParmTemplate(
-        hou.IntParmTemplate("semantic_seed", "Semantic Seed", 1, default_value=(0,)))
-    identity.addParmTemplate(_strength("semantic_strength", "Semantic Strength"))
-
     expression = hou.FolderParmTemplate("expression_folder", "Expression")
     expression.addParmTemplate(
         hou.IntParmTemplate("exp_seed", "Exp Seed", 1, default_value=(0,)))
-    expression.addParmTemplate(_strength("exp_strength", "Exp Strength"))
+    expression.addParmTemplate(strength_parm("exp_strength", "Exp Strength"))
     for prefix, base in gnm_hda.EXPRESSION_MULTIPARM_GROUPS.items():
         label = prefix.removesuffix("_region").replace("_", " ").title()
         expression.addParmTemplate(
-            _multiparm_block(base, label, exp_sizes[prefix]))
+            multiparm_block(base, label, exp_sizes[prefix]))
     if exp_sizes["pupils"] != 1:
         raise RuntimeError(
             f"Expected exactly 1 pupils component, found {exp_sizes['pupils']}."
             " The fixed iris_val slider assumes a single component; update"
-            " parameter_templates for this model version."
+            " expression_folder for this model version."
         )
-    expression.addParmTemplate(_slider("iris_val", "Iris"))
+    expression.addParmTemplate(slider("iris_val", "Iris"))
     expression.addParmTemplate(
         _enum_menu("semantic_expression_label", "Expression Label",
                    semantic_sampler.Expression))
@@ -220,7 +200,30 @@ def parameter_templates(model):
         hou.IntParmTemplate("semantic_expression_seed", "Semantic Seed", 1,
                             default_value=(0,)))
     expression.addParmTemplate(
-        _strength("semantic_expression_strength", "Semantic Strength"))
+        strength_parm("semantic_expression_strength", "Semantic Strength"))
+    return expression
+
+
+def parameter_templates(model):
+    id_sizes = _sizes(model.identity_names)
+
+    identity = hou.FolderParmTemplate("identity_folder", "Identity")
+    identity.addParmTemplate(
+        hou.IntParmTemplate("seed", "Seed", 1, default_value=(0,)))
+    identity.addParmTemplate(strength_parm("strength", "Strength", default=1.0))
+    identity.addParmTemplate(
+        multiparm_block("head", "Head", id_sizes["head"]))
+    for i in range(id_sizes["eyes"]):
+        identity.addParmTemplate(slider(f"eyes_val{i}", f"Eyeball {i}"))
+    identity.addParmTemplate(
+        multiparm_block("teeth", "Teeth", id_sizes["teeth"]))
+    identity.addParmTemplate(
+        _enum_menu("semantic_gender", "Gender", semantic_sampler.Gender))
+    identity.addParmTemplate(
+        _enum_menu("semantic_ethnicity", "Ethnicity", semantic_sampler.Ethnicity))
+    identity.addParmTemplate(
+        hou.IntParmTemplate("semantic_seed", "Semantic Seed", 1, default_value=(0,)))
+    identity.addParmTemplate(strength_parm("semantic_strength", "Semantic Strength"))
 
     pose = hou.FolderParmTemplate("pose_folder", "Pose")
     for joint, parm in gnm_hda.JOINT_PARMS.items():
@@ -228,18 +231,16 @@ def parameter_templates(model):
         pose.addParmTemplate(_vec3(parm, label, -180.0, 180.0))
     pose.addParmTemplate(_vec3("translation", "Translation", -1.0, 1.0))
 
-    return (identity, expression, _face_shapes_folder(), pose, _files_folder(),
+    return (identity, expression_folder(model), _face_shapes_folder(), pose, _files_folder(),
             _prediction_folder())
 
 
-def build(otl_path):
-    model = gnm_hda.get_model()
-
+def build_asset(otl_path, name, description, module, templates):
     container = hou.node("/obj").createNode("geo", "gnm_build")
-    subnet = container.createNode("subnet", "gnm_head")
+    subnet = container.createNode("subnet", name)
 
     pysop = subnet.createNode("python", "gnm_generate")
-    pysop.parm("python").set(PY_SOP_CODE)
+    pysop.parm("python").set(PY_SOP_CODE.format(module=module))
 
     output = subnet.node("output0") or subnet.createNode("output", "output0")
     output.setInput(0, pysop)
@@ -247,16 +248,16 @@ def build(otl_path):
     output.setRenderFlag(True)
 
     asset = subnet.createDigitalAsset(
-        name="gnm::gnm_head::1.0",
+        name=f"gnm::{name}::1.0",
         hda_file_name=otl_path,
-        description="GNM Head",
+        description=description,
         min_num_inputs=0,
         max_num_inputs=0,
     )
 
     defn = asset.type().definition()
     ptg = defn.parmTemplateGroup()
-    for template in parameter_templates(model):
+    for template in templates:
         ptg.append(template)
     defn.setParmTemplateGroup(ptg)
     defn.save(otl_path)
@@ -264,4 +265,5 @@ def build(otl_path):
 
 
 if __name__ == "__main__":
-    build(sys.argv[1])
+    build_asset(sys.argv[1], "gnm_head", "GNM Head", "gnm_hda",
+                parameter_templates(gnm_hda.get_model()))

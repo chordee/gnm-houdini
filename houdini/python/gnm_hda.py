@@ -88,7 +88,7 @@ FACE_SHAPE_NAMES = [name for names in FACE_SHAPES.values() for name in names]
 CORNER_ORDER = [0, 3, 2, 1]
 
 
-def _load_model(variant):
+def load_model(variant):
     try:
         return gnm_numpy.GNM.from_remote(
             version=gnm_numpy.GNMMajorVersion.V4, variant=variant)
@@ -103,13 +103,13 @@ def _load_model(variant):
 def get_model():
     global _MODEL
     if _MODEL is None:
-        _MODEL = _load_model(gnm_numpy.GNMVariant.HEAD)
+        _MODEL = load_model(gnm_numpy.GNMVariant.HEAD)
     return _MODEL
 
 
 @functools.cache
 def face_shape_basis():
-    model = _load_model(gnm_numpy.GNMVariant.OPENXR_HEAD)
+    model = load_model(gnm_numpy.GNMVariant.OPENXR_HEAD)
     return dict(zip(model.expression_names, np.asarray(model.expression_basis)))
 
 
@@ -346,15 +346,18 @@ def add_uv_attribute(geo, model):
     geo.setVertexFloatAttribValues("uv", flat.ravel().tolist())
 
 
-@functools.cache
-def _template_geometry():
-    model = get_model()
+def template_geometry(model):
     geo = hou.Geometry()
     quads = np.asarray(model.quads, dtype=int)[:, CORNER_ORDER]
     geo.createPoints(np.asarray(model.template_vertex_positions).tolist())
     geo.createPolygons(quads.tolist())
     add_uv_attribute(geo, model)
     return geo
+
+
+@functools.cache
+def _template_geometry():
+    return template_geometry(get_model())
 
 
 def _multiparm_offsets(node, slices, parm_groups, warnings):
@@ -377,17 +380,18 @@ def _multiparm_offsets(node, slices, parm_groups, warnings):
     return offsets
 
 
-def read_params(model, node):
-    warnings = []
-    identity_slices = group_slices(model.identity_names)
-    identity_offsets = _multiparm_offsets(
-        node, identity_slices, IDENTITY_MULTIPARM_GROUPS, warnings)
-    eyes_size = identity_slices["eyes"].stop - identity_slices["eyes"].start
+def read_identity_offsets(node, slices, parm_groups, warnings):
+    offsets = _multiparm_offsets(node, slices, parm_groups, warnings)
+    eyes_size = slices["eyes"].stop - slices["eyes"].start
     eyes = {i: float(node.evalParm(f"eyes_val{i}")) for i in range(eyes_size)
             if node.evalParm(f"eyes_val{i}")}
     if eyes:
-        identity_offsets["eyes"] = eyes
+        offsets["eyes"] = eyes
+    return offsets
 
+
+def read_expression(model, node, warnings):
+    """Returns the Expression tab as keyword arguments for compose_expression."""
     expression_slices = group_slices(model.expression_names)
     expression_offsets = _multiparm_offsets(
         node, expression_slices, EXPRESSION_MULTIPARM_GROUPS, warnings)
@@ -401,6 +405,27 @@ def read_params(model, node):
     iris = float(node.evalParm("iris_val"))
     if iris:
         expression_offsets["pupils"] = {0: iris}
+
+    semantic_vector = None
+    semantic_strength = float(node.evalParm("semantic_expression_strength"))
+    if semantic_strength:
+        semantic_vector = semantic_expression(
+            node.evalParm("semantic_expression_label"),
+            int(node.evalParm("semantic_expression_seed")))
+    return {
+        "seed": int(node.evalParm("exp_seed")),
+        "strength": float(node.evalParm("exp_strength")),
+        "offsets": expression_offsets,
+        "semantic_vector": semantic_vector,
+        "semantic_strength": semantic_strength,
+    }
+
+
+def read_params(model, node):
+    warnings = []
+    identity_offsets = read_identity_offsets(
+        node, group_slices(model.identity_names), IDENTITY_MULTIPARM_GROUPS, warnings)
+    expression = read_expression(model, node, warnings)
 
     missing_joints = [name for name in model.joint_names if name not in JOINT_PARMS]
     if missing_joints:
@@ -428,12 +453,6 @@ def read_params(model, node):
         identity_vector = semantic_identity(
             node.evalParm("semantic_gender"), node.evalParm("semantic_ethnicity"),
             int(node.evalParm("semantic_seed")))
-    expression_vector = None
-    semantic_expression_strength = float(node.evalParm("semantic_expression_strength"))
-    if semantic_expression_strength:
-        expression_vector = semantic_expression(
-            node.evalParm("semantic_expression_label"),
-            int(node.evalParm("semantic_expression_seed")))
 
     face_shapes = {}
     for names in FACE_SHAPES.values():
@@ -453,16 +472,16 @@ def read_params(model, node):
     return {
         "seed": int(node.evalParm("seed")),
         "strength": float(node.evalParm("strength")),
-        "exp_seed": int(node.evalParm("exp_seed")),
-        "exp_strength": float(node.evalParm("exp_strength")),
+        "exp_seed": expression["seed"],
+        "exp_strength": expression["strength"],
         "identity_offsets": identity_offsets,
-        "expression_offsets": expression_offsets,
+        "expression_offsets": expression["offsets"],
         "rotations": rotations,
         "translation": translation,
         "semantic_identity": identity_vector,
         "semantic_strength": semantic_strength,
-        "semantic_expression": expression_vector,
-        "semantic_expression_strength": semantic_expression_strength,
+        "semantic_expression": expression["semantic_vector"],
+        "semantic_expression_strength": expression["semantic_strength"],
         "face_shapes": face_shapes,
         "warnings": warnings,
         "file_identity": from_file.get("identity"),
