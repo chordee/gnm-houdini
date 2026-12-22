@@ -314,7 +314,7 @@ class GnmHdaTest(unittest.TestCase):
             variant=gnm_hda.gnm_numpy.GNMVariant.OPENXR_HEAD)
 
     def test_models_are_v4(self):
-        for model in (self.model, gnm_hda._load_model(gnm_hda.gnm_numpy.GNMVariant.OPENXR_HEAD)):
+        for model in (self.model, gnm_hda.load_model(gnm_hda.gnm_numpy.GNMVariant.OPENXR_HEAD)):
             self.assertEqual(model.version, "4.0")
 
     def test_pose_rotates_about_world_axes(self):
