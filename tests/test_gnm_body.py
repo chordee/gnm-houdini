@@ -1,3 +1,4 @@
+import importlib.util
 import unittest
 from unittest import mock
 
@@ -158,6 +159,16 @@ class GnmBodyTest(unittest.TestCase):
         with mock.patch.object(gnm_body.gnm_numpy, "GNMVariant", object()):
             with self.assertRaisesRegex(RuntimeError, "Update the clone"):
                 gnm_body.get_model()
+
+    def test_the_module_imports_from_a_clone_without_the_deformation_rig(self):
+        # Such a clone must get as far as get_model, which says to update it.
+        import gnm.shape
+        import gnm.shape.gnm_deformation_rig as rig
+        self.addCleanup(setattr, gnm.shape, "gnm_deformation_rig", rig)
+        del gnm.shape.gnm_deformation_rig
+        spec = importlib.util.spec_from_file_location("gnm_body_old_clone", gnm_body.__file__)
+        with mock.patch.dict("sys.modules", {"gnm.shape.gnm_deformation_rig": None}):
+            spec.loader.exec_module(importlib.util.module_from_spec(spec))
 
 
 if __name__ == "__main__":

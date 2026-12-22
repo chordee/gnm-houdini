@@ -33,6 +33,7 @@ class FakeNode:
         "semantic_expression_label": 0, "semantic_expression_seed": 0,
         "semantic_expression_strength": 0.0,
         "gnm_file": "", "gnm_file_start": 1.0,
+        "gnm_file_exp_strength": 1.0, "gnm_file_smooth": 0,
         "openxr_file": "", "openxr_file_start": 1.0,
         **{f"shape_{name}": 0.0
            for names in gnm_hda.FACE_SHAPES.values() for name in names},
@@ -622,6 +623,68 @@ class FileInputTest(unittest.TestCase):
         np.testing.assert_array_equal(
             self._positions(gnm_file=path, head_rot=(10.0, 20.0, 30.0)),
             self._positions(head_rot=(10.0, 20.0, 30.0)))
+
+    def test_expression_strength_scales_only_the_file_expression(self):
+        rng = np.random.default_rng(3)
+        expression = rng.normal(size=self.model.expression_dim) * 0.5
+        rotations = rng.uniform(-0.4, 0.4, size=(self.model.num_joints, 3))
+        translation = [0.0, 0.1, 0.0]
+        path = self._npz(expression=expression, rotations=rotations, translation=translation)
+        offset = np.zeros(self.model.expression_dim)
+        offset[gnm_hda.group_slices(self.model.expression_names)["tongue"].start] = 1.0
+        for strength in (0.0, 0.5, 1.5):
+            with self.subTest(strength=strength):
+                expected = self.model(None, strength * expression + offset, rotations, translation)
+                actual = self._positions(
+                    gnm_file=path, gnm_file_exp_strength=strength,
+                    tongue_components=1, tongue_enable0=1, tongue_val0=1.0)
+                np.testing.assert_allclose(actual, expected, atol=1e-5)
+
+    def _frame(self, row, smooth, **arrays):
+        return gnm_hda.gnm_file_frame(
+            {name: np.float32(array) for name, array in arrays.items()}, 1 + row, 1, smooth)
+
+    def test_smoothing_weights_the_nearest_frames_most(self):
+        spike = np.zeros((7, 3))
+        spike[3] = 9.0
+        rows = [self._frame(row, 2, translation=spike)["translation"][0] for row in range(7)]
+        np.testing.assert_allclose(rows, [0, 0, 2, 3, 2, 0, 0], atol=1e-5)
+        self.assertEqual(self._frame(3, 0, translation=spike)["translation"][0], 9.0)
+
+    def test_smoothing_keeps_a_steady_motion_to_the_ends_of_the_clip(self):
+        steps = np.arange(10)[:, None]
+        arrays = {"translation": steps * [0.1, 0.0, -0.2],
+                  "expression": steps * np.ones(self.model.expression_dim),
+                  "rotations": np.zeros((10, self.model.num_joints, 3))}
+        arrays["rotations"][:, self.head, 1] = np.deg2rad(8.0) * np.arange(10)
+        for row in range(10):
+            smoothed = self._frame(row, 4, **arrays)
+            for name, array in arrays.items():
+                np.testing.assert_allclose(
+                    smoothed[name], array[row], atol=1e-5, err_msg=f"{name} row {row}")
+
+    def test_smoothing_averages_rotations_across_180_degrees(self):
+        # 170, 180, and 190 degrees, where 190 is stored as -170.
+        rotations = np.zeros((3, self.model.num_joints, 3))
+        rotations[:, self.head, 1] = np.deg2rad([170.0, 180.0, -170.0])
+        rotations[:, 0, 0] = np.deg2rad([10.0, 40.0, 10.0])
+        smoothed = self._frame(1, 1, rotations=rotations)["rotations"]
+        self.assertAlmostEqual(np.rad2deg(np.linalg.norm(smoothed[self.head])), 180.0, places=2)
+        self.assertAlmostEqual(abs(smoothed[self.head, 1]), np.pi, places=4)
+        self.assertAlmostEqual(np.rad2deg(smoothed[0, 0]), 25.0, places=2)
+
+    def test_smoothing_leaves_identity_and_single_rows_alone(self):
+        identity = np.random.default_rng(0).normal(size=(5, self.model.identity_dim))
+        smoothed = self._frame(2, 2, identity=identity, translation=[[0.1, 0.2, 0.3]])
+        np.testing.assert_array_equal(smoothed["identity"], np.float32(identity[2]))
+        np.testing.assert_array_equal(smoothed["translation"], np.float32([0.1, 0.2, 0.3]))
+
+    def test_the_node_smooths_the_file(self):
+        rows = np.zeros((3, 3))
+        rows[1, 0] = 0.1
+        path = self._npz(translation=rows)
+        moved = self._positions(2.0, gnm_file=path, gnm_file_smooth=1) - self._positions()
+        np.testing.assert_allclose(moved, np.tile([0.05, 0.0, 0.0], (len(moved), 1)), atol=1e-5)
 
     def test_gnm_file_errors(self):
         dims = self.model.identity_dim

@@ -78,7 +78,7 @@ class GnmBodyDeformTest(unittest.TestCase):
             np.testing.assert_allclose(positions(deform.geometry()), expected, atol=1e-4)
         hou.setFrame(1)
 
-    def test_limb_twist_is_followed_to_180_degrees(self):
+    def test_limb_twist_is_followed_below_180_degrees(self):
         def twisted(joint, degrees):
             rotations = np.zeros((self.model.num_joints, 3), np.float32)
             rotations[self.model.joint_names.index(joint), 2] = np.deg2rad(degrees)
@@ -87,7 +87,7 @@ class GnmBodyDeformTest(unittest.TestCase):
             return positions(self.deform(self.posed_skeleton(rotations))[0]), expected
 
         for joint in ("left_hand", "right_foot"):
-            for degrees in (-175, 175):
+            for degrees in (-179, 179):
                 with self.subTest(joint=joint, degrees=degrees):
                     actual, expected = twisted(joint, degrees)
                     np.testing.assert_allclose(actual, expected, atol=1e-4)
@@ -150,9 +150,19 @@ class GnmBodyDeformTest(unittest.TestCase):
             ).setAttribValue("name", "LeftLeg")),
             ("no transform point attribute",
              lambda geo: geo.findPointAttrib("transform").destroy()),
-            ("scales or shears hips",
+            ("scales, shears, or mirrors hips",
              lambda geo: geo.point(0).setAttribValue(
                  "transform", (2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 2.0))),
+            ("scales, shears, or mirrors hips",
+             lambda geo: geo.point(0).setAttribValue(
+                 "transform", (-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))),
+            ("NaN or infinite P on hips",
+             lambda geo: geo.point(0).setPosition((float("nan"), 0.0, 0.0))),
+            ("NaN or infinite transform on hips",
+             lambda geo: geo.point(0).setAttribValue(
+                 "transform", (float("inf"),) + (0.0,) * 8)),
+            ("more than one joint named hips",
+             lambda geo: geo.createPoint().setAttribValue("name", "hips")),
         ):
             with self.subTest(message):
                 pose = hou.Geometry(self.rest)

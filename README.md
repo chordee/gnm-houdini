@@ -65,7 +65,7 @@ Launch Houdini and create a **GNM Head** (`gnm::gnm_head::1.0`) node in a SOP ne
 - **Expression.** Random seed/strength base expression, per-region multiparm offsets, iris slider, and semantic expression sampling.
 - **Face Shapes.** 68 named `XR_ANDROID_face_tracking` shapes from `0` to `1`, applied before skinning so they follow the **Pose** tab.
 - **Pose.** Axis-angle rotations in degrees for neck, head, and each eyeball, plus global translation.
-- **Files.** External `.npz` GNM parameter files and `.json` OpenXR weight recordings (see [File formats](docs/file-formats.md)).
+- **Files.** External `.npz` GNM parameter files and `.json` OpenXR weight recordings (see [File formats](docs/file-formats.md)). A GNM file's expression can be scaled and its jitter smoothed.
 - **Prediction.** Fit the head to a photo, video, or image sequence using the Docker server (see [Fitting a head to a plate](docs/fitting.md)).
 
 ### Semantic sampling quick start

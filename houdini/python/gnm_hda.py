@@ -212,12 +212,39 @@ def _load_gnm_file(path, mtime_ns, size):
     return data
 
 
-def gnm_file_frame(data, frame, start):
+def gnm_file_frame(data, frame, start, smooth=0):
+    """Returns the file's values at frame, averaged with `smooth` frames on
+    each side. The range shrinks evenly near the ends of the clip, so a steady
+    motion is not pulled inward there. Identity is never averaged."""
     if not data:
         return {}
     count = max(len(array) for array in data.values())
     row = int(np.clip(np.floor(frame - start + 0.5), 0, count - 1))
-    return {name: array[min(row, len(array) - 1)] for name, array in data.items()}
+    values = {}
+    for name, array in data.items():
+        i = min(row, len(array) - 1)
+        radius = 0 if name == "identity" else min(smooth, i, len(array) - 1 - i)
+        if radius > 0:
+            values[name] = _weighted_average(
+                array[i - radius:i + radius + 1], rotations=name == "rotations")
+        else:
+            values[name] = array[i]
+    return values
+
+
+def _weighted_average(window, rotations):
+    # The weights fall off linearly from the middle frame.
+    radius = len(window) // 2
+    weights = radius + 1.0 - np.abs(np.arange(-radius, radius + 1))
+    weights /= weights.sum()
+    if not rotations:
+        return np.tensordot(weights, window, axes=1)
+    # Axis-angle values jump at 180 degrees, so average rotation matrices and
+    # take the nearest rotation.
+    matrices = gnm_common.axis_angle_to_rotation_matrix(window.astype(float))
+    u, _, vt = np.linalg.svd(np.tensordot(weights, matrices, axes=1))
+    u[..., -1] *= np.linalg.det(u @ vt)[..., None]
+    return np.asarray(gnm_common.rotation_matrix_to_axis_angles(u @ vt))
 
 
 def _is_number(value, limit):
@@ -441,7 +468,11 @@ def read_params(model, node):
     gnm_path = node.evalParm("gnm_file")
     if gnm_path:
         from_file = gnm_file_frame(
-            load_gnm_file(gnm_path), hou.frame(), node.evalParm("gnm_file_start"))
+            load_gnm_file(gnm_path), hou.frame(), node.evalParm("gnm_file_start"),
+            node.evalParm("gnm_file_smooth"))
+    if "expression" in from_file:
+        from_file["expression"] = (
+            node.evalParm("gnm_file_exp_strength") * from_file["expression"])
     if "rotations" in from_file:
         rotations = compose_rotations(from_file["rotations"], rotations)
     if "translation" in from_file:

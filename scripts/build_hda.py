@@ -113,10 +113,21 @@ def _file_folder(base, label, pattern, help_text):
 
 def _files_folder():
     tab = hou.FolderParmTemplate("files_folder", "Files")
-    tab.addParmTemplate(_file_folder(
+    gnm_file = _file_folder(
         "gnm_file", "GNM", "*.npz",
         "GNM parameters (.npz) that add to the Identity, Expression, and Pose"
-        " tabs. See docs/file-formats.md for the format."))
+        " tabs. See docs/file-formats.md for the format.")
+    strength = strength_parm("gnm_file_exp_strength", "Expression Strength", default=1.0)
+    strength.setHelp("Scales the file's expression. 1 keeps it as it is.")
+    smooth = hou.IntParmTemplate(
+        "gnm_file_smooth", "Smooth Frames", 1, default_value=(0,),
+        min=0, max=10, min_is_strict=True, max_is_strict=False,
+        help="Averages the file's expression and pose over this many frames on each"
+             " side, to remove jitter. 0 is off.")
+    for template in (strength, smooth):
+        template.setConditional(hou.parmCondType.DisableWhen, '{ gnm_file == "" }')
+        gnm_file.addParmTemplate(template)
+    tab.addParmTemplate(gnm_file)
     tab.addParmTemplate(_file_folder(
         "openxr_file", "OpenXR", "*.json",
         "OpenXR face-tracking weights (.json) that add to the Face Shapes tab."
@@ -236,11 +247,11 @@ def parameter_templates(model):
 
 
 def build_asset(otl_path, name, description, module, templates,
-                outputs=(("build_geometry", "Output 1"),), inputs=()):
+                outputs=(("build_geometry", "Output 1"),), inputs=(), scripts=None):
     """outputs holds the module function and the label of each node output.
 
     inputs holds the label of each node input. Their geometries are passed to
-    the functions.
+    the functions. scripts maps an event, such as OnLoaded, to its Python code.
     """
     container = hou.node("/obj").createNode("geo", "gnm_build")
     subnet = container.createNode("subnet", name)
@@ -284,10 +295,15 @@ def build_asset(otl_path, name, description, module, templates,
             for kind, labels in (("input", inputs), ("output", [o[1] for o in outputs]))
             for i, label in enumerate(labels, 1)]
         script.setContents("".join(lines))
+    for event, code in (scripts or {}).items():
+        defn.addSection(event, code)
+        defn.setExtraFileOption(f"{event}/IsPython", True)
     defn.save(otl_path)
     print("built HDA:", otl_path)
 
 
 if __name__ == "__main__":
     build_asset(sys.argv[1], "gnm_head", "GNM Head", "gnm_hda",
-                parameter_templates(gnm_hda.get_model()))
+                parameter_templates(gnm_hda.get_model()),
+                scripts={"OnLoaded": "import gnm_fit_client\n"
+                                     "gnm_fit_client.drop_copied_token(kwargs['node'])\n"})

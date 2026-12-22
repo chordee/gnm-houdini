@@ -36,7 +36,7 @@ FIT_VERSION = "3"
 _jobs: dict[str, dict] = {}
 _models = None
 _fit_lock = asyncio.Lock()
-_tasks = set()  # the event loop keeps only weak references to tasks
+_tasks = {}  # by job id; the event loop keeps only weak references to tasks
 
 
 @asynccontextmanager
@@ -57,8 +57,8 @@ app = FastAPI(title="GNM Prediction server", lifespan=lifespan)
 class FitRequest(BaseModel):
     frames: Optional[int] = None  # use only the plate's first frames
     image_size: Optional[list[int]] = None
-    intrinsics: Optional[list] = None
-    world_to_camera: Optional[list] = None
+    intrinsics: Optional[list[list[list[float]]]] = None  # one matrix per frame
+    world_to_camera: Optional[list[list[list[float]]]] = None
     accurate_tracking: bool = False  # video only: GNM's slower ViT-L tracking
     force: bool = False
 
@@ -237,8 +237,8 @@ async def fit(plate: list[UploadFile] = File(...), request: str = Form("{}")) ->
     task = asyncio.create_task(_run_job(
         job_id, frames, intrinsics, world_to_camera, fit_request.accurate_tracking, entry,
         fit_request.force))
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
+    _tasks[job_id] = task
+    task.add_done_callback(lambda _: _tasks.pop(job_id))
     log.info("[JOB] %s queued, %d frames", job_id[:8], len(frames))
     return job_status(job_id)
 
@@ -251,8 +251,6 @@ async def _run_job(job_id, frames, intrinsics, world_to_camera, accurate_trackin
             _finish_from_cache(job, meta)
             return
         async with _fit_lock:  # one fit at a time on the GPU
-            if job["status"] == "cancelled":
-                return
             # An identical request may have finished while this one waited.
             if not force and (meta := _cached(entry)):
                 _finish_from_cache(job, meta)
@@ -285,8 +283,11 @@ async def cancel_job(job_id: str) -> JobStatus:
     if job_id not in _jobs:
         raise HTTPException(404, f"Job {job_id} not found.")
     job = _jobs[job_id]
-    # A running fit cannot be interrupted. It finishes, and its result is
-    # cached for identical requests, but this job does not report it.
+    # A queued job's task ends now, which frees its frames. A running fit cannot
+    # be interrupted. It finishes, and its result is cached for identical
+    # requests, but this job does not report it.
+    if job["status"] == "queued":
+        _tasks[job_id].cancel()
     if job["status"] in ("queued", "running"):
         _finish(job, status="cancelled")
     return job_status(job_id)
