@@ -53,7 +53,14 @@ def main():
     pose.parm("group0").set("@name=left_elbow")
     pose.parm("r0y").set(-60)
     posed = np.array(deform.geometry().pointFloatAttribValues("P"))
-    assert np.abs(posed - rest).max() > 0.1, "Rig Pose did not move the mesh"
+    model = gnm_body.get_model()
+    rotations = np.zeros((model.num_joints, 3), np.float32)
+    rotations[model.joint_names.index("left_elbow"), 1] = np.deg2rad(-60)
+    identity = gnm_body.compose_identity(
+        model, body.evalParm("seed"), body.evalParm("strength"), {}, {})
+    expected = np.asarray(model(identity=identity.astype(np.float32), rotations=rotations))
+    assert np.abs(expected.ravel() - rest).max() > 0.1, "the test pose does not move the mesh"
+    assert np.allclose(posed, expected.ravel(), atol=1e-4), "Rig Pose does not match GNM"
     print("verify_body_hda: all checks passed")
 
 

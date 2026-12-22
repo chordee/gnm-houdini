@@ -14,7 +14,7 @@ This node skins the mesh the way GNM Body does. Besides the 64 joints of the ske
 Joints are matched by name. Each joint's position and rotation come from the animated skeleton, so a moved joint pulls the mesh with it. A joint that is scaled or sheared is an error; set bone lengths on the GNM Body node instead.
 
 NOTE:
-    Google ships no pose correction for GNM Body yet, so strong bends lose volume. A limb's twist is followed up to 180 degrees either way.
+    Google ships no pose correction for GNM Body yet, so strong bends lose volume. A limb's twist is followed up to 180 degrees either way. Past that, the skin twists the other way round, because the skeleton stores only where a joint ends up.
 
 @inputs
 

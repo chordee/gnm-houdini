@@ -78,6 +78,23 @@ class GnmBodyDeformTest(unittest.TestCase):
             np.testing.assert_allclose(positions(deform.geometry()), expected, atol=1e-4)
         hou.setFrame(1)
 
+    def test_limb_twist_is_followed_to_180_degrees(self):
+        def twisted(joint, degrees):
+            rotations = np.zeros((self.model.num_joints, 3), np.float32)
+            rotations[self.model.joint_names.index(joint), 2] = np.deg2rad(degrees)
+            expected = self.model(
+                identity=self.identity, expression=self.expression, rotations=rotations)
+            return positions(self.deform(self.posed_skeleton(rotations))[0]), expected
+
+        for joint in ("left_hand", "right_foot"):
+            for degrees in (-175, 175):
+                with self.subTest(joint=joint, degrees=degrees):
+                    actual, expected = twisted(joint, degrees)
+                    np.testing.assert_allclose(actual, expected, atol=1e-4)
+            with self.subTest(joint=joint, degrees="past 180"):
+                np.testing.assert_allclose(
+                    twisted(joint, 190)[0], twisted(joint, -170)[1], atol=1e-4)
+
     def test_joints_are_matched_by_name(self):
         rotations = np.random.default_rng(0).normal(size=(self.model.num_joints, 3)) * 0.3
         pose = self.posed_skeleton(rotations)
@@ -114,9 +131,13 @@ class GnmBodyDeformTest(unittest.TestCase):
         self.assertEqual(np.count_nonzero(np.linalg.norm(moved, axis=1) > 1e-6), 1)
 
     def test_stale_normals_warn(self):
-        mesh = hou.Geometry(self.mesh)
-        mesh.addAttrib(hou.attribType.Point, "N", (0.0, 1.0, 0.0))
-        self.assertIn("Normal node", self.deform(self.rest, mesh)[1][0])
+        for owner in (hou.attribType.Point, hou.attribType.Vertex):
+            with self.subTest(owner):
+                mesh = hou.Geometry(self.mesh)
+                mesh.addAttrib(owner, "N", (0.0, 1.0, 0.0))
+                warnings = self.deform(self.rest, mesh)[1]
+                self.assertEqual(len(warnings), 1)
+                self.assertIn("Normal node", warnings[0])
 
     def test_bad_inputs_are_explained(self):
         fewer = hou.Geometry(self.mesh)
