@@ -109,7 +109,7 @@ Semantic Strength:
 @outputs
 
 Rest Body:
-    37,105 points and 37,000 quads with a per-vertex `uv` attribute laid out across UDIM tiles 1001 to 1007, and 50 point groups such as `head`, `left_hand`, and `tongue`. Tile 1001 is the skin of the whole body; tiles 1002 to 1007 match GNM Head.
+    37,105 points and 37,000 quads with a per-vertex `uv` attribute laid out across UDIM tiles 1001 to 1007, and 50 point groups such as `head`, `left_hand`, and `tongue`. Tile 1001 is the skin of the whole body, with GNM Head's skin layout at half size in its top-left quarter. Tiles 1002 to 1007 match GNM Head.
 
 Rest Skeleton:
     The 64 joints of the same body as a KineFX skeleton, with `name` and `transform` point attributes. It follows the seed, __Skeleton Components__, and __Bone Lengths__. Where a joint has a single child, the bone runs along the joint's local Z axis: +Z on the spine and right side, -Z on the left.

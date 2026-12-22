@@ -88,7 +88,7 @@ Identity values do not carry over between the two nodes, because the models desc
 
 ### UV layout
 
-Both nodes use the same UDIM tiles. On the body, tile 1001 holds the skin of the whole body, so skin textures do not transfer between the two:
+Both nodes use the same UDIM tiles, and tiles 1002 to 1007 are identical on both. On the body, tile 1001 holds the skin of the whole body. The head's skin fills its top-left quarter with the head node's layout at half size, so a head texture fits there when scaled by 0.5:
 
 | Tile | Part |
 | :--- | :--- |
