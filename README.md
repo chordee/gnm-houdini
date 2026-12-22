@@ -1,6 +1,6 @@
 # gnm-houdini
 
-SideFX Houdini SOP digital assets that wrap [GNM](https://github.com/google/GNM), Google's statistical 3D models of the human head (`gnm::gnm_head::1.0`) and body (`gnm::gnm_body::1.0`).
+SideFX Houdini SOP digital assets that wrap [GNM](https://github.com/google/GNM), Google's statistical 3D models of the human head (`gnm::gnm_head::1.0`) and body (`gnm::gnm_body::1.0` and `gnm::gnm_body_deform::1.0`).
 
 > **Scope:** Built for personal research and testing. It comes with no guarantees of stability or completeness. Contributions and issues are welcome.
 
@@ -15,7 +15,7 @@ SideFX Houdini SOP digital assets that wrap [GNM](https://github.com/google/GNM)
 - Provides controls for random seeds, per-component offsets, semantic sampling (gender, ethnicity, expression), 68 OpenXR face shapes, and joint pose.
 - Loads `.npz` GNM parameter files and `.json` OpenXR face-tracking recordings from disk.
 - Fits the head to photos or videos through a companion Docker server (`server/`).
-- Generates a 37,105-point full body in its rest pose and its KineFX skeleton, with controls for proportions, body shape, and expression (see [GNM Body](#gnm-body)).
+- Generates a 37,105-point full body with a KineFX skeleton, with controls for proportions, body shape, and expression, and poses it from an animated skeleton (see [GNM Body](#gnm-body)).
 
 GNM itself is an external dependency: this repository holds no GNM code or model data and imports it from a separate clone via `PYTHONPATH`.
 
@@ -24,7 +24,7 @@ GNM itself is an external dependency: this repository holds no GNM code or model
 - **Numbered sliders.** Most identity and expression components are statistical basis coefficients with no semantic labels; lower numbers make larger global changes.
 - **No textures or materials.** The mesh carries UVs, but no material or skin texture is included.
 - **One semantic label at a time.** Semantic sampling does not blend multiple labels.
-- **The body mesh has no pose yet.** You can pose GNM Body's skeleton, but no node applies the pose to the mesh. The body also has no face shapes, semantic identity, file input, or fitting.
+- **The body is a preview.** Google ships no pose correction yet, so strong bends lose volume. The body also has no face shapes, semantic identity, file input, or fitting.
 - **External GNM clone required.** You need a local GNM checkout, two environment variables, and network access for the first model downloads.
 
 ## Requirements
@@ -84,7 +84,15 @@ Create a **GNM Body** (`gnm::gnm_body::1.0`) node. It outputs a standing body in
 - **Identity.** Random seed/strength body, and offsets for the skeleton, body, face, teeth, hands, and eyeballs. Skeleton component 0 is overall height and component 1 is mostly arm length. **Bone Lengths** changes single bones: `0.1` makes a bone 10% longer.
 - **Expression.** The same controls as on GNM Head. The same values give the same expression.
 
-Identity values do not carry over between the two nodes, because the models describe identity differently.
+To pose the body, connect three inputs to a **GNM Body Deform** (`gnm::gnm_body_deform::1.0`) node:
+
+1. **Rest Body:** the first output of GNM Body, or an edited copy with the same points.
+2. **Rest Skeleton:** the second output of GNM Body.
+3. **Animated Skeleton:** the same skeleton after Rig Pose or other KineFX nodes.
+
+The result matches GNM's own posing. Prefer it to Joint Deform, because it also computes the 24 helper joints that keep twisted limbs from collapsing. The animated skeleton needs GNM Body's joint names and axes, so motion from another skeleton must be retargeted first.
+
+Identity values do not carry over between the head and body nodes, because the models describe identity differently.
 
 ### UV layout
 
@@ -107,7 +115,7 @@ Name textures by tile (such as `face.1001.png`) and load them as `face.<UDIM>.pn
 - [File formats](docs/file-formats.md) — `.npz` GNM parameter archives, OpenXR `.json` recordings, and `examples/` samples.
 - [Fitting a head to a plate](docs/fitting.md) — **Prediction** tab workflow, estimated cameras, undo behavior, and video tracking.
 - [Prediction server](server/README.md) — Docker/GPU setup, mock mode, HTTP API, and server tests.
-- [Node help card](houdini/help/nodes/sop/gnm--gnm_head-1.0.txt) — parameter reference displayed when pressing `?` on the node in Houdini. GNM Body has [its own](houdini/help/nodes/sop/gnm--gnm_body-1.0.txt).
+- [Node help card](houdini/help/nodes/sop/gnm--gnm_head-1.0.txt) — parameter reference displayed when pressing `?` on the node in Houdini. The body nodes have their own: [GNM Body](houdini/help/nodes/sop/gnm--gnm_body-1.0.txt) and [GNM Body Deform](houdini/help/nodes/sop/gnm--gnm_body_deform-1.0.txt).
 
 ## Development
 
@@ -116,7 +124,7 @@ Run these commands from the repository root with the environment from [Installat
 ```sh
 # Rebuild the HDAs (reads group sizes from the models)
 hython scripts/build_hda.py houdini/otls/gnm.gnm_head.1.0.hda
-hython scripts/build_body_hda.py houdini/otls/gnm.gnm_body.1.0.hda
+hython scripts/build_body_hda.py houdini/otls
 
 # Verify the built HDAs end-to-end
 hython scripts/verify_hda.py

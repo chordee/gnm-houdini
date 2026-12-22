@@ -1,9 +1,10 @@
-"""Build the GNM Body HDA. Run with hython.
+"""Build the GNM Body and GNM Body Deform HDAs. Run with hython.
 
 Usage:
-  hython scripts/build_body_hda.py <output_hda_path>
+  hython scripts/build_body_hda.py <output_directory>
 """
 
+import os
 import sys
 
 import hou
@@ -73,7 +74,12 @@ def parameter_templates(model):
 
 
 if __name__ == "__main__":
-    build_hda.build_asset(sys.argv[1], "gnm_body", "GNM Body", "gnm_body",
+    build_hda.build_asset(os.path.join(sys.argv[1], "gnm.gnm_body.1.0.hda"),
+                          "gnm_body", "GNM Body", "gnm_body",
                           parameter_templates(gnm_body.get_model()),
                           outputs=(("build_geometry", "Rest Body"),
                                    ("build_skeleton", "Rest Skeleton")))
+    build_hda.build_asset(os.path.join(sys.argv[1], "gnm.gnm_body_deform.1.0.hda"),
+                          "gnm_body_deform", "GNM Body Deform", "gnm_body", (),
+                          outputs=(("deform_geometry", "Posed Body"),),
+                          inputs=("Rest Body", "Rest Skeleton", "Animated Skeleton"))

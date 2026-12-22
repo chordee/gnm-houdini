@@ -1,0 +1,33 @@
+= GNM Body Deform =
+
+#type: node
+#context: sop
+#namespace: gnm
+#internal: gnm_body_deform
+#version: 1.0
+#tags: gnm, body, character, pose, skin, deform
+
+"""Poses a GNM Body mesh from an animated KineFX skeleton."""
+
+This node skins the mesh the way GNM Body does. Besides the 64 joints of the skeleton, it computes 24 helper joints that spread the twist along the arms and legs, so that twisted limbs do not collapse. A plain Joint Deform does not have these.
+
+Joints are matched by name. Each joint's position and rotation come from the animated skeleton, so a moved joint pulls the mesh with it. A joint that is scaled or sheared is an error; set bone lengths on the GNM Body node instead.
+
+NOTE:
+    Google ships no pose correction for GNM Body yet, so strong bends lose volume. A limb's twist is followed up to 180 degrees either way.
+
+@inputs
+
+Rest Body:
+    The first output of GNM Body. You can edit it first, for example by sculpting, as long as you do not add, remove, or reorder points.
+
+Rest Skeleton:
+    The second output of the same GNM Body node.
+
+Animated Skeleton:
+    The rest skeleton after posing, for example with Rig Pose. It needs GNM Body's joint names and joint axes, so retarget motion from other skeletons first.
+
+@outputs
+
+Posed Body:
+    The rest body in the new pose, with its other attributes and groups unchanged. Normals are not updated, so add a Normal node after this one if you need them.

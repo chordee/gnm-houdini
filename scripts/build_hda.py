@@ -12,7 +12,7 @@ from gnm.shape import semantic_sampler
 
 PY_SOP_CODE = """import {module}
 node = hou.pwd()
-for warning in {module}.{function}(node.geometry(), node.parent()):
+for warning in {module}.{function}(node.geometry(), node.parent(){inputs}):
     node.addWarning(warning)
 """
 
@@ -236,14 +236,22 @@ def parameter_templates(model):
 
 
 def build_asset(otl_path, name, description, module, templates,
-                outputs=(("build_geometry", "Output 1"),)):
-    """outputs holds the module function and the label of each node output."""
+                outputs=(("build_geometry", "Output 1"),), inputs=()):
+    """outputs holds the module function and the label of each node output.
+
+    inputs holds the label of each node input. Their geometries are passed to
+    the functions.
+    """
     container = hou.node("/obj").createNode("geo", "gnm_build")
     subnet = container.createNode("subnet", name)
 
     for i, (function, _) in enumerate(outputs):
         pysop = subnet.createNode("python", function if i else "gnm_generate")
-        pysop.parm("python").set(PY_SOP_CODE.format(module=module, function=function))
+        pysop.parm("python").set(PY_SOP_CODE.format(
+            module=module, function=function,
+            inputs="".join(f", node.inputGeometry({j})" for j in range(len(inputs)))))
+        for j in range(len(inputs)):
+            pysop.setInput(j, subnet.indirectInputs()[j])
         output = subnet.node(f"output{i}") or subnet.createNode("output", f"output{i}")
         output.parm("outputidx").set(i)
         output.setInput(0, pysop)
@@ -254,8 +262,8 @@ def build_asset(otl_path, name, description, module, templates,
         name=f"gnm::{name}::1.0",
         hda_file_name=otl_path,
         description=description,
-        min_num_inputs=0,
-        max_num_inputs=0,
+        min_num_inputs=len(inputs),
+        max_num_inputs=len(inputs),
     )
 
     defn = asset.type().definition()
@@ -263,13 +271,19 @@ def build_asset(otl_path, name, description, module, templates,
     for template in templates:
         ptg.append(template)
     defn.setParmTemplateGroup(ptg)
-    if len(outputs) > 1:
+    if len(outputs) > 1 or inputs:
+        # HOM cannot name inputs and outputs, so replace the default input
+        # labels in the dialog script.
         defn.setMaxNumOutputs(len(outputs))
         script = defn.sections()["DialogScript"]
-        labels = "".join(f'    outputlabel\t{i}\t"{label}"\n'
-                         for i, (_, label) in enumerate(outputs, 1))
-        head, parms = script.contents().split("\n    group {", 1)
-        script.setContents(head + labels + "\n    group {" + parms)
+        lines = script.contents().splitlines(keepends=True)
+        first = next(i for i, line in enumerate(lines) if "inputlabel" in line)
+        lines = [line for line in lines if "inputlabel" not in line]
+        lines[first:first] = [
+            f'    {kind}label\t{i}\t"{label}"\n'
+            for kind, labels in (("input", inputs), ("output", [o[1] for o in outputs]))
+            for i, label in enumerate(labels, 1)]
+        script.setContents("".join(lines))
     defn.save(otl_path)
     print("built HDA:", otl_path)
 

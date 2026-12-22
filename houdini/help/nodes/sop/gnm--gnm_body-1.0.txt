@@ -14,7 +14,7 @@ This node evaluates the GNM Body NumPy backend inside SOPs and outputs a consist
 The random seed and the offsets add together. Set __Strength__ on the __Identity__ tab to `0` to start from the average body.
 
 NOTE:
-    GNM Body is a preview from Google. This node outputs the rest pose only, and no node applies a pose to the mesh yet. Identity values from GNM Head do not fit this model, but expression values do.
+    GNM Body is a preview from Google. This node outputs the rest pose only. Use GNM Body Deform to pose it. Identity values from GNM Head do not fit this model, but expression values do.
 
 @parameters
 

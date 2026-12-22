@@ -1,4 +1,4 @@
-"""Core logic for the GNM Body HDA. Callable headlessly via hython."""
+"""Core logic for the GNM Body HDAs. Callable headlessly via hython."""
 
 import functools
 
@@ -6,6 +6,8 @@ import hou
 import numpy as np
 
 import gnm_hda
+from gnm.shape import gnm_common
+from gnm.shape import gnm_deformation_rig
 from gnm.shape import gnm_numpy
 
 IDENTITY_MULTIPARM_GROUPS = {
@@ -106,3 +108,63 @@ def build_skeleton(geo, node):
     axes = np.asarray(model.bone_aligned_template_joint_orientations).transpose(0, 2, 1)
     geo.setPointFloatAttribValues(transform.name(), axes.ravel().tolist())
     return warnings
+
+
+def _joint_frames(model, geo, label):
+    """Returns joint positions and axes (in rows) of a skeleton, in model order."""
+    for name in ("name", "transform"):
+        if geo.findPointAttrib(name) is None:
+            raise ValueError(f"The {label} has no {name} point attribute.")
+    rows = {name: i for i, name in enumerate(geo.pointStringAttribValues("name"))}
+    missing = [name for name in model.joint_names if name not in rows]
+    if missing:
+        raise ValueError(
+            f"The {label} has no joint named {', '.join(missing[:5])}"
+            f"{' and others' if len(missing) > 5 else ''}. It must be GNM Body's skeleton.")
+    order = [rows[name] for name in model.joint_names]
+    positions = np.reshape(geo.pointFloatAttribValues("P"), (-1, 3))[order]
+    axes = np.reshape(geo.pointFloatAttribValues("transform"), (-1, 3, 3))[order]
+    scaled = np.abs(axes @ axes.transpose(0, 2, 1) - np.eye(3)).max(axis=(1, 2)) > 1e-3
+    if scaled.any():
+        names = [name for name, bad in zip(model.joint_names, scaled) if bad]
+        raise ValueError(
+            f"The {label} scales or shears {names[0]}. GNM Body's joints can only turn"
+            " and move; set bone lengths on the GNM Body node.")
+    return positions, axes
+
+
+def deform_geometry(geo, node, mesh, rest, pose):
+    """Poses geo, a copy of the rest mesh, from the rest skeleton to pose."""
+    model = get_model()
+    if mesh.intrinsicValue("pointcount") != model.num_vertices:
+        raise ValueError(
+            f"The rest mesh has {mesh.intrinsicValue('pointcount')} points, but GNM Body"
+            f" has {model.num_vertices}. Its points can move, but not be added or removed.")
+    rest_joints, rest_axes = _joint_frames(model, rest, "rest skeleton")
+    joints, axes = _joint_frames(model, pose, "animated skeleton")
+
+    # GNM's rotations turn the world axes, so take each joint's turn since rest.
+    turns = axes.transpose(0, 2, 1) @ rest_axes
+    transforms = np.tile(np.eye(4), (len(joints), 1, 1))
+    transforms[:, :3, :3] = turns
+    transforms[:, :3, 3] = joints
+    parents = np.asarray(model.joint_parent_indices)
+    local = turns.copy()
+    local[1:] = turns[parents[1:]].transpose(0, 2, 1) @ turns[1:]
+
+    rig = model.deformation_rig
+    skinning = gnm_deformation_rig.deformation_joint_transforms_world(
+        joint_transforms=transforms.astype(np.float32),
+        rotations=np.asarray(gnm_common.rotation_matrix_to_axis_angles(local), np.float32),
+        bone_aligned_template_joint_orientations=
+            model.bone_aligned_template_joint_orientations,
+        deformation_rig=rig)
+    verts = gnm_common.apply_linear_blend_skinning_with_transforms(
+        local_vertices=np.reshape(mesh.pointFloatAttribValues("P"), (-1, 3)).astype(np.float32),
+        joint_positions=rest_joints[rig.control_joint_indices].astype(np.float32),
+        joint_transforms_world_local=skinning,
+        skinning_weights=np.asarray(rig.skinning_weights))
+    geo.setPointFloatAttribValuesFromString("P", np.ascontiguousarray(verts, np.float32))
+    if geo.findPointAttrib("N") or geo.findVertexAttrib("N"):
+        return ["The normals (N) are still those of the rest mesh. Add a Normal node after this one."]
+    return []
