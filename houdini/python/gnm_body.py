@@ -67,18 +67,42 @@ def _template_geometry():
     return geo
 
 
+def _read_identity(model, node, warnings):
+    offsets = gnm_hda.read_identity_offsets(
+        node, identity_slices(model), IDENTITY_MULTIPARM_GROUPS, warnings)
+    return compose_identity(
+        model, int(node.evalParm("seed")), float(node.evalParm("strength")), offsets,
+        {name: float(node.evalParm("bone_" + name)) for name in bone_names(model)})
+
+
 def build_geometry(geo, node):
     """Writes the rest body into geo and returns warnings for the node to show."""
     model = get_model()
     warnings = []
-    offsets = gnm_hda.read_identity_offsets(
-        node, identity_slices(model), IDENTITY_MULTIPARM_GROUPS, warnings)
-    identity = compose_identity(
-        model, int(node.evalParm("seed")), float(node.evalParm("strength")), offsets,
-        {name: float(node.evalParm("bone_" + name)) for name in bone_names(model)})
+    identity = _read_identity(model, node, warnings)
     expression = gnm_hda.compose_expression(
         model, **gnm_hda.read_expression(model, node, warnings))
     verts = np.ascontiguousarray(generate(model, identity, expression), dtype=np.float32)
     geo.copy(_template_geometry())
     geo.setPointFloatAttribValuesFromString("P", verts)
+    return warnings
+
+
+def build_skeleton(geo, node):
+    """Writes the rest skeleton into geo as KineFX joints and returns warnings."""
+    model = get_model()
+    warnings = []
+    identity = _read_identity(model, node, warnings)
+    joints = np.asarray(model.joint_positions_bind_pose(identity.astype(np.float32)))
+    points = geo.createPoints(joints.tolist())
+    bones = [(points[parent], points[joint])
+             for joint, parent in enumerate(model.joint_parent_indices) if parent >= 0]
+    geo.createPolygons(bones, False)  # open: two-point bones, as KineFX draws them
+    name = geo.addAttrib(hou.attribType.Point, "name", "")
+    geo.setPointStringAttribValues(name.name(), list(model.joint_names))
+    transform = geo.addAttrib(hou.attribType.Point, "transform", (0.0,) * 9)
+    transform.setOption("type", "matrix")
+    # GNM keeps a joint's axes in columns, Houdini in rows.
+    axes = np.asarray(model.bone_aligned_template_joint_orientations).transpose(0, 2, 1)
+    geo.setPointFloatAttribValues(transform.name(), axes.ravel().tolist())
     return warnings

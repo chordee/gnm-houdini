@@ -74,4 +74,6 @@ def parameter_templates(model):
 
 if __name__ == "__main__":
     build_hda.build_asset(sys.argv[1], "gnm_body", "GNM Body", "gnm_body",
-                          parameter_templates(gnm_body.get_model()))
+                          parameter_templates(gnm_body.get_model()),
+                          outputs=(("build_geometry", "Rest Body"),
+                                   ("build_skeleton", "Rest Skeleton")))

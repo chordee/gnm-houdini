@@ -15,7 +15,7 @@ SideFX Houdini SOP digital assets that wrap [GNM](https://github.com/google/GNM)
 - Provides controls for random seeds, per-component offsets, semantic sampling (gender, ethnicity, expression), 68 OpenXR face shapes, and joint pose.
 - Loads `.npz` GNM parameter files and `.json` OpenXR face-tracking recordings from disk.
 - Fits the head to photos or videos through a companion Docker server (`server/`).
-- Generates a 37,105-point full body in its rest pose, with controls for proportions, body shape, and expression (see [GNM Body](#gnm-body)).
+- Generates a 37,105-point full body in its rest pose and its KineFX skeleton, with controls for proportions, body shape, and expression (see [GNM Body](#gnm-body)).
 
 GNM itself is an external dependency: this repository holds no GNM code or model data and imports it from a separate clone via `PYTHONPATH`.
 
@@ -24,7 +24,7 @@ GNM itself is an external dependency: this repository holds no GNM code or model
 - **Numbered sliders.** Most identity and expression components are statistical basis coefficients with no semantic labels; lower numbers make larger global changes.
 - **No textures or materials.** The mesh carries UVs, but no material or skin texture is included.
 - **One semantic label at a time.** Semantic sampling does not blend multiple labels.
-- **The body has no pose yet.** GNM Body outputs its rest pose only, and has no face shapes, semantic identity, file input, or fitting.
+- **The body mesh has no pose yet.** You can pose GNM Body's skeleton, but no node applies the pose to the mesh. The body also has no face shapes, semantic identity, file input, or fitting.
 - **External GNM clone required.** You need a local GNM checkout, two environment variables, and network access for the first model downloads.
 
 ## Requirements
@@ -79,7 +79,7 @@ The node samples on every cook, so all of these parameters can be animated.
 
 ### GNM Body
 
-Create a **GNM Body** (`gnm::gnm_body::1.0`) node. It outputs a standing body in an A-pose with its feet on the floor, in meters, with a point group for each body region.
+Create a **GNM Body** (`gnm::gnm_body::1.0`) node. It outputs a standing body in an A-pose with its feet on the floor, in meters, with a point group for each body region. The second output is the matching 64-joint rest skeleton, ready for KineFX nodes such as Rig Pose.
 
 - **Identity.** Random seed/strength body, and offsets for the skeleton, body, face, teeth, hands, and eyeballs. Skeleton component 0 is overall height and component 1 is mostly arm length. **Bone Lengths** changes single bones: `0.1` makes a bone 10% longer.
 - **Expression.** The same controls as on GNM Head. The same values give the same expression.

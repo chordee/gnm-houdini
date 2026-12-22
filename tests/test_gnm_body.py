@@ -108,6 +108,44 @@ class GnmBodyTest(unittest.TestCase):
                      for p, q, r in ((a, b, c), (a, c, d))) / 6
         self.assertLess(volume, -0.03)
 
+    def test_skeleton_joints_follow_the_identity(self):
+        self.node.setParms({"seed": 4, "strength": 1, "bone_left_knee": 0.2})
+        geo = self.node.geometry(1)
+        self.assertEqual(geo.pointStringAttribValues("name"), tuple(self.model.joint_names))
+        expected = self.joints({"left_knee": 0.2}, seed=4, strength=1.0)
+        for point in geo.points():
+            np.testing.assert_allclose(
+                point.position(), expected[point.attribValue("name")], atol=1e-5)
+        bones = {tuple(v.point().attribValue("name") for v in prim.vertices())
+                 for prim in geo.prims()}
+        self.assertEqual(len(bones), 63)
+        self.assertIn(("left_leg", "left_knee"), bones)
+
+    def test_rig_pose_turns_joints_as_gnm_does(self):
+        # One axis per joint, so that Euler angles and GNM's axis-angle agree.
+        turns = {"hips": (0, 25, 0), "spine_2": (15, 0, 0), "right_arm": (0, 0, 40),
+                 "left_elbow": (0, -50, 0), "left_knee": (0, 60, 0),
+                 "left_hand_index_2": (30, 0, 0)}
+        self.node.setParms({"seed": 4, "strength": 1})
+        pose = self.geo_node.createNode("kinefx::rigpose")
+        pose.setInput(0, self.node, 1)
+        pose.parm("transformations").set(len(turns))
+        rotations = np.zeros((self.model.num_joints, 3), dtype=np.float32)
+        for i, (name, turn) in enumerate(turns.items()):
+            pose.parm(f"group{i}").set("@name=" + name)
+            pose.parmTuple(f"r{i}").set(turn)
+            rotations[self.model.joint_names.index(name)] = np.deg2rad(turn)
+        identity = gnm_body.compose_identity(self.model, 4, 1.0, {}, {})
+        expected = np.asarray(self.model.get_posed_joint_transforms(
+            identity.astype(np.float32), rotations, np.zeros(3, dtype=np.float32)))
+        geo = pose.geometry()
+        self.assertEqual(geo.pointStringAttribValues("name"), tuple(self.model.joint_names))
+        np.testing.assert_allclose(
+            np.reshape(geo.pointFloatAttribValues("P"), (-1, 3)), expected[:, :3, 3], atol=1e-4)
+        np.testing.assert_allclose(
+            np.reshape(geo.pointFloatAttribValues("transform"), (-1, 3, 3)),
+            expected[:, :3, :3].transpose(0, 2, 1), atol=1e-4)
+
     def test_too_many_components_warn(self):
         self.node.parm("hand_components").set(9)
         self.node.cook(force=True)

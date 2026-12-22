@@ -27,6 +27,11 @@ def main():
     assert tiles == set(range(1001, 1008)), f"unexpected UDIM tiles: {sorted(tiles)}"
     assert geo.findPointGroup("left_hand") is not None, "point groups missing"
 
+    assert body.outputLabels() == ("Rest Body", "Rest Skeleton"), body.outputLabels()
+    skeleton = body.geometry(1)
+    assert skeleton.intrinsicValue("pointcount") == 64
+    assert skeleton.findPointAttrib("transform").qualifier() == "Matrix"
+
     height = geo.boundingBox().sizevec()[1]
     assert 1.3 < height < 2.2, f"the default body is {height} m tall"
     missing = [name for name in gnm_body.bone_names(gnm_body.get_model())

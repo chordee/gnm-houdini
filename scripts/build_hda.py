@@ -12,7 +12,7 @@ from gnm.shape import semantic_sampler
 
 PY_SOP_CODE = """import {module}
 node = hou.pwd()
-for warning in {module}.build_geometry(node.geometry(), node.parent()):
+for warning in {module}.{function}(node.geometry(), node.parent()):
     node.addWarning(warning)
 """
 
@@ -235,17 +235,20 @@ def parameter_templates(model):
             _prediction_folder())
 
 
-def build_asset(otl_path, name, description, module, templates):
+def build_asset(otl_path, name, description, module, templates,
+                outputs=(("build_geometry", "Output 1"),)):
+    """outputs holds the module function and the label of each node output."""
     container = hou.node("/obj").createNode("geo", "gnm_build")
     subnet = container.createNode("subnet", name)
 
-    pysop = subnet.createNode("python", "gnm_generate")
-    pysop.parm("python").set(PY_SOP_CODE.format(module=module))
-
-    output = subnet.node("output0") or subnet.createNode("output", "output0")
-    output.setInput(0, pysop)
-    output.setDisplayFlag(True)
-    output.setRenderFlag(True)
+    for i, (function, _) in enumerate(outputs):
+        pysop = subnet.createNode("python", function if i else "gnm_generate")
+        pysop.parm("python").set(PY_SOP_CODE.format(module=module, function=function))
+        output = subnet.node(f"output{i}") or subnet.createNode("output", f"output{i}")
+        output.parm("outputidx").set(i)
+        output.setInput(0, pysop)
+    subnet.node("output0").setDisplayFlag(True)
+    subnet.node("output0").setRenderFlag(True)
 
     asset = subnet.createDigitalAsset(
         name=f"gnm::{name}::1.0",
@@ -260,6 +263,13 @@ def build_asset(otl_path, name, description, module, templates):
     for template in templates:
         ptg.append(template)
     defn.setParmTemplateGroup(ptg)
+    if len(outputs) > 1:
+        defn.setMaxNumOutputs(len(outputs))
+        script = defn.sections()["DialogScript"]
+        labels = "".join(f'    outputlabel\t{i}\t"{label}"\n'
+                         for i, (_, label) in enumerate(outputs, 1))
+        head, parms = script.contents().split("\n    group {", 1)
+        script.setContents(head + labels + "\n    group {" + parms)
     defn.save(otl_path)
     print("built HDA:", otl_path)
 
