@@ -161,6 +161,14 @@ Start Frame:
     #id: gnm_file_start
     Scene frame where the first sample of __GNM File__ plays. Samples use nearest-frame lookup and hold outside the file range.
 
+Expression Strength:
+    #id: gnm_file_exp_strength
+    Scales the file's expression. `1` keeps it as it is, `0` removes it, and `1.3` exaggerates it. Pose, position, and the __Expression__ tab are not scaled.
+
+Smooth Frames:
+    #id: gnm_file_smooth
+    Averages the file's expression, rotations, and translation with this many frames on each side, to remove jitter. The nearest frames count most, and `0` turns it off. Start low: a large value weakens blinks and fast mouth shapes, and lets the head drift from the plate.
+
 OpenXR File:
     #id: openxr_file
     Path to a `.json` file of OpenXR face-tracking weights. Values add to the __Face Shapes__ tab. See `docs/file-formats.md` in the repository for the schema.
@@ -201,7 +209,7 @@ Fit Again:
 
 Fit:
     #id: fit_run
-    Uploads the plate and camera to the server in the background. When done, fills in __GNM File__ and __Start Frame__, sets __Strength__, __Exp Strength__, and both __Semantic Strength__ parameters to `0`, and clears __OpenXR File__, on every frame and in one undo step. Component offsets, __Face Shapes__, and __Pose__ stay as they are.
+    Uploads the plate and camera to the server in the background. When done, fills in __GNM File__ and __Start Frame__, sets __Strength__, __Exp Strength__, and both __Semantic Strength__ parameters to `0`, and clears __OpenXR File__, on every frame and in one undo step. Component offsets, __Face Shapes__, and __Pose__ stay as they are. __Expression Strength__ and __Smooth Frames__ also stay, and the completion message names them if they change the fit.
 
 Cancel:
     #id: fit_cancel

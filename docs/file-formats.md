@@ -12,6 +12,15 @@ Values from a file add to the other tabs, the same way the seed and the sliders 
 
 **Start Frame** sets the frame where the file's first sample plays. Each frame picks the nearest sample without interpolation. Before the first sample and after the last one, the head holds that sample. The node reloads a file when it changes on disk.
 
+## Adjusting a GNM file
+
+Two parameters change the animation read from **GNM File** before the other tabs add to it:
+
+- **Expression Strength** scales the file's expression. `1` keeps it as it is, and `0` removes it. Pose and position are not scaled.
+- **Smooth Frames** removes jitter from the expression, rotations, and translation. It averages each frame with that many frames on each side, and the nearest frames count most. `0` turns it off. Near the ends of the clip the range shrinks, so the first and last frames stay as they are.
+
+Start with a **Smooth Frames** of 1 or 2. A large value weakens blinks and fast mouth shapes, and lets a fitted head drift from the plate. Identity is never averaged.
+
 ## Sample files
 
 Two sample files live in `examples/`:

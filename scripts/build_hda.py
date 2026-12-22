@@ -113,10 +113,21 @@ def _file_folder(base, label, pattern, help_text):
 
 def _files_folder():
     tab = hou.FolderParmTemplate("files_folder", "Files")
-    tab.addParmTemplate(_file_folder(
+    gnm_file = _file_folder(
         "gnm_file", "GNM", "*.npz",
         "GNM parameters (.npz) that add to the Identity, Expression, and Pose"
-        " tabs. See docs/file-formats.md for the format."))
+        " tabs. See docs/file-formats.md for the format.")
+    strength = strength_parm("gnm_file_exp_strength", "Expression Strength", default=1.0)
+    strength.setHelp("Scales the file's expression. 1 keeps it as it is.")
+    smooth = hou.IntParmTemplate(
+        "gnm_file_smooth", "Smooth Frames", 1, default_value=(0,),
+        min=0, max=10, min_is_strict=True, max_is_strict=False,
+        help="Averages the file's expression and pose over this many frames on each"
+             " side, to remove jitter. 0 is off.")
+    for template in (strength, smooth):
+        template.setConditional(hou.parmCondType.DisableWhen, '{ gnm_file == "" }')
+        gnm_file.addParmTemplate(template)
+    tab.addParmTemplate(gnm_file)
     tab.addParmTemplate(_file_folder(
         "openxr_file", "OpenXR", "*.json",
         "OpenXR face-tracking weights (.json) that add to the Face Shapes tab."

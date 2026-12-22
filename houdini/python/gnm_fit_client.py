@@ -178,6 +178,20 @@ def apply_fit(node, path, start, estimate=None):
     return [label for _, _, label in plan if label], camera
 
 
+def file_adjustments(node):
+    """Returns what the Files tab still changes in the fitted animation. Fit
+    keeps these settings, so that a new fit does not lose them."""
+    adjustments = []
+    for name, label, unchanged in (("gnm_file_exp_strength", "Expression Strength", 1),
+                                   ("gnm_file_smooth", "Smooth Frames", 0)):
+        parm = node.parm(name)
+        if parm.keyframes():
+            adjustments.append(f"{label} (animated)")
+        elif parm.eval() != unchanged:
+            adjustments.append(f"{label} {parm.eval():g}")
+    return adjustments
+
+
 def estimated_camera(node, focal_lengths, image_size, plate):
     """Builds, or updates, the camera a fit without one assumed: at the origin
     of the head's object, looking down -z, with the plate's resolution and the
@@ -347,6 +361,10 @@ def _follow(node, url, ticket, paths, request, start, plate, hip, folder, expand
         text = f"Fitted {status['frames']} frame(s) into GNM File."
         if changed:
             text += "\n\nSet to 0 or cleared, since they add to the fit: " + ", ".join(changed) + "."
+        adjustments = file_adjustments(node)
+        if adjustments:
+            text += ("\n\nStill applied to the fit on the Files tab: "
+                     + ", ".join(adjustments) + ".")
         if camera is not None:
             text += (f"\n\nWith no camera set, the fit assumed {camera.path()}, focal length"
                      f" {camera.evalParm('focal'):.1f} mm. Look through it to check the fit.")

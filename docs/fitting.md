@@ -23,6 +23,8 @@ Five parameters would add to the fitted head and pull it off the plate, so **Fit
 
 **Fit** deletes keyframes and expressions on the parameters it changes and reports which ones it touched. It modifies only this node, even when a parameter references another parameter via a channel expression. One undo reverts every change. If any parameter **Fit** needs to change is locked, **Fit** leaves the node unchanged and reports which parameters are locked.
 
+**Expression Strength** and **Smooth Frames** on the **Files** tab keep their values, so fitting again does not lose them. They also change a new fit, so the completion message names them when they are in use. See [Adjusting a GNM file](file-formats.md#adjusting-a-gnm-file).
+
 ## Estimated camera
 
 When **Camera** is empty, the fit assumes a camera at the origin of the head's parent object, looking down `-z`, and estimates its horizontal and vertical focal lengths.

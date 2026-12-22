@@ -368,6 +368,23 @@ class FitClientTest(unittest.TestCase):
         self.assertEqual(self.head.evalParm("gnm_file"), "")
         self.assertEqual(self.head.evalParm("strength"), 1.0)
 
+    def test_fit_keeps_the_file_adjustments_and_reports_them(self):
+        done = {"submit": lambda url, paths, request: "job-1",
+                "wait": lambda url, job_id, keep_waiting: {
+                    "status": "done", "frames": 1, "elapsed": 1.0, "cached": False},
+                "download": lambda url, job_id, folder: "result.npz"}
+        messages, _ = self._press_fit(**done)
+        self.assertNotIn("Still applied", messages[0][0])
+
+        strength, smooth = map(self.head.parm, ("gnm_file_exp_strength", "gnm_file_smooth"))
+        strength.set(1.3)
+        smooth.setExpression("$F - 1")
+        hou.setFrame(1)
+        messages, _ = self._press_fit(**done)
+        self.assertIn("Still applied to the fit on the Files tab: Expression Strength 1.3,"
+                      " Smooth Frames (animated).", messages[0][0])
+        self.assertEqual((strength.eval(), smooth.evalAtFrame(4)), (1.3, 3))
+
     def test_a_job_left_behind_is_cancelled_on_the_server(self):
         def deleted():
             self.head.destroy()
