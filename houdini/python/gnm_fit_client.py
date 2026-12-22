@@ -196,7 +196,11 @@ def file_adjustments(node):
 def drop_copied_token(node):
     """The asset's OnLoaded script. Houdini runs it when a scene opens and when
     a node is copied, and a copy has the original's camera token. If another
-    head has this token, this one is the copy and must not claim its camera."""
+    head has this token, this one is the copy and must not claim its camera.
+    Heads in an opened scene keep theirs: scenes from before this script can
+    hold fitted copies that share a token but have cameras of their own."""
+    if hou.hipFile.isLoadingHipFile():
+        return
     token = node.userData(CAMERA_TOKEN)
     if token and any(other != node and other.userData(CAMERA_TOKEN) == token
                      for other in node.type().instances()):

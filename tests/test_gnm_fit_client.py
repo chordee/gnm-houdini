@@ -281,6 +281,23 @@ class FitClientTest(unittest.TestCase):
         hou.copyNodesTo([self.head], self.geo)
         self.assertEqual(self._estimated_camera(self.head), first)
 
+    def test_heads_that_share_a_token_keep_their_cameras_when_a_scene_opens(self):
+        # Scenes from before copies dropped their token can hold such heads.
+        self._estimated_camera(self.head)
+        copy = hou.copyNodesTo([self.head], self.geo)[0]
+        copy.setUserData("gnm_fit_token", self.head.userData("gnm_fit_token"))
+        self._estimated_camera(copy)
+        heads = [self.head.path(), copy.path()]
+        cameras = [self._estimated_camera(head).path() for head in (self.head, copy)]
+        self.assertNotEqual(*cameras)
+        self.addCleanup(hou.hipFile.setName, hou.hipFile.path())
+        geo, scene = self.geo.path(), f"{self._files()}/old.hip"
+        hou.hipFile.save(scene)
+        hou.hipFile.load(scene, suppress_save_prompt=True)
+        self.geo = hou.node(geo)
+        self.assertEqual(
+            [self._estimated_camera(hou.node(head)).path() for head in heads], cameras)
+
     def test_the_estimated_camera_projects_as_the_fit_assumed(self):
         self.geo.parmTuple("t").set((1.0, 2.0, 3.0))
         camera = gnm_fit_client.estimated_camera(
