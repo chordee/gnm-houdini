@@ -1,5 +1,6 @@
 """Core logic for the GNM Body HDAs. Callable headlessly via hython."""
 
+import collections
 import functools
 
 import hou
@@ -7,7 +8,6 @@ import numpy as np
 
 import gnm_hda
 from gnm.shape import gnm_common
-from gnm.shape import gnm_deformation_rig
 from gnm.shape import gnm_numpy
 
 IDENTITY_MULTIPARM_GROUPS = {
@@ -115,20 +115,32 @@ def _joint_frames(model, geo, label):
     for name in ("name", "transform"):
         if geo.findPointAttrib(name) is None:
             raise ValueError(f"The {label} has no {name} point attribute.")
-    rows = {name: i for i, name in enumerate(geo.pointStringAttribValues("name"))}
+    point_names = geo.pointStringAttribValues("name")
+    rows = {name: i for i, name in enumerate(point_names)}
     missing = [name for name in model.joint_names if name not in rows]
     if missing:
         raise ValueError(
             f"The {label} has no joint named {', '.join(missing[:5])}"
             f"{' and others' if len(missing) > 5 else ''}. It must be GNM Body's skeleton.")
+    counts = collections.Counter(point_names)
+    repeated = [name for name in model.joint_names if counts[name] > 1]
+    if repeated:
+        raise ValueError(f"The {label} has more than one joint named {', '.join(repeated[:5])}"
+                         f"{' and others' if len(repeated) > 5 else ''}.")
     order = [rows[name] for name in model.joint_names]
     positions = np.reshape(geo.pointFloatAttribValues("P"), (-1, 3))[order]
     axes = np.reshape(geo.pointFloatAttribValues("transform"), (-1, 3, 3))[order]
+    for attribute, values in (("P", positions), ("transform", axes)):
+        finite = np.isfinite(values.reshape(len(order), -1)).all(axis=1)
+        if not finite.all():
+            raise ValueError(f"The {label} has a NaN or infinite {attribute} on"
+                             f" {model.joint_names[np.argmin(finite)]}.")
     scaled = np.abs(axes @ axes.transpose(0, 2, 1) - np.eye(3)).max(axis=(1, 2)) > 1e-3
-    if scaled.any():
-        names = [name for name, bad in zip(model.joint_names, scaled) if bad]
+    bad = scaled | (np.linalg.det(axes) < 0)
+    if bad.any():
         raise ValueError(
-            f"The {label} scales or shears {names[0]}. GNM Body's joints can only turn"
+            f"The {label} scales, shears, or mirrors {model.joint_names[np.argmax(bad)]}."
+            " GNM Body's joints can only turn"
             " and move; set bone lengths on the GNM Body node.")
     return positions, axes
 
@@ -136,6 +148,8 @@ def _joint_frames(model, geo, label):
 def deform_geometry(geo, node, mesh, rest, pose):
     """Poses geo, a copy of the rest mesh, from the rest skeleton to pose."""
     model = get_model()
+    # Imported once get_model has checked the clone: older ones lack this module.
+    from gnm.shape import gnm_deformation_rig
     if mesh.intrinsicValue("pointcount") != model.num_vertices:
         raise ValueError(
             f"The rest mesh has {mesh.intrinsicValue('pointcount')} points, but GNM Body"

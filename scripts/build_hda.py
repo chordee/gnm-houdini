@@ -247,11 +247,11 @@ def parameter_templates(model):
 
 
 def build_asset(otl_path, name, description, module, templates,
-                outputs=(("build_geometry", "Output 1"),), inputs=()):
+                outputs=(("build_geometry", "Output 1"),), inputs=(), scripts=None):
     """outputs holds the module function and the label of each node output.
 
     inputs holds the label of each node input. Their geometries are passed to
-    the functions.
+    the functions. scripts maps an event, such as OnLoaded, to its Python code.
     """
     container = hou.node("/obj").createNode("geo", "gnm_build")
     subnet = container.createNode("subnet", name)
@@ -295,10 +295,15 @@ def build_asset(otl_path, name, description, module, templates,
             for kind, labels in (("input", inputs), ("output", [o[1] for o in outputs]))
             for i, label in enumerate(labels, 1)]
         script.setContents("".join(lines))
+    for event, code in (scripts or {}).items():
+        defn.addSection(event, code)
+        defn.setExtraFileOption(f"{event}/IsPython", True)
     defn.save(otl_path)
     print("built HDA:", otl_path)
 
 
 if __name__ == "__main__":
     build_asset(sys.argv[1], "gnm_head", "GNM Head", "gnm_hda",
-                parameter_templates(gnm_hda.get_model()))
+                parameter_templates(gnm_hda.get_model()),
+                scripts={"OnLoaded": "import gnm_fit_client\n"
+                                     "gnm_fit_client.drop_copied_token(kwargs['node'])\n"})

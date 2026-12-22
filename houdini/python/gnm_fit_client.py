@@ -61,20 +61,21 @@ def fit_request(node, frames):
     set, the camera at each Houdini frame in OpenCV's convention."""
     request = {"frames": len(frames), "force": bool(node.evalParm("fit_force")),
                "accurate_tracking": bool(node.evalParm("fit_accurate"))}
+    # The head is built in its object's space, so the fit must see the camera
+    # from there too. An estimated camera is a child of that object.
+    head_object = node.creator()
+    object_transforms = [object_to_world(head_object, frame) for frame in frames]
     path = node.evalParm("fit_camera")
     if path:
         camera = node.node(path)
         if camera is None:
             raise ValueError(f"Camera {path} not found.")
         cameras = [gnm_camera.opencv_camera(camera, frame) for frame in frames]
-        # The head is built in its object's space, so the fit must see the
-        # camera from there too.
-        head_object = node.creator()
         request.update(
             image_size=[int(size) for size in cameras[0]["image_size"]],
             intrinsics=[c["intrinsics"].tolist() for c in cameras],
-            world_to_camera=[(c["world_to_camera"] @ object_to_world(head_object, frame)).tolist()
-                             for c, frame in zip(cameras, frames)])
+            world_to_camera=[(c["world_to_camera"] @ transform).tolist()
+                             for c, transform in zip(cameras, object_transforms)])
     return request
 
 
@@ -192,6 +193,16 @@ def file_adjustments(node):
     return adjustments
 
 
+def drop_copied_token(node):
+    """The asset's OnLoaded script. Houdini runs it when a scene opens and when
+    a node is copied, and a copy has the original's camera token. If another
+    head has this token, this one is the copy and must not claim its camera."""
+    token = node.userData(CAMERA_TOKEN)
+    if token and any(other != node and other.userData(CAMERA_TOKEN) == token
+                     for other in node.type().instances()):
+        node.destroyUserData(CAMERA_TOKEN)
+
+
 def estimated_camera(node, focal_lengths, image_size, plate):
     """Builds, or updates, the camera a fit without one assumed: at the origin
     of the head's object, looking down -z, with the plate's resolution and the
@@ -216,12 +227,16 @@ def estimated_camera(node, focal_lengths, image_size, plate):
     camera.moveToGoodPosition()
     for parm in ("tx", "ty", "tz", "rx", "ry", "rz", "winx", "winy"):
         _assign(camera.parm(parm), 0.0)
-    for parm, value in (("resx", width), ("resy", height), ("winsizex", 1.0),
-                        ("winsizey", 1.0), ("aspect", focal_y / focal_x)):
+    camera.setPreTransform(hou.hmath.identityTransform())
+    aperture = camera.parm("aperture").parmTemplate().defaultValue()[0]
+    for parm, value in (("sx", 1.0), ("sy", 1.0), ("sz", 1.0), ("scale", 1.0),
+                        ("resx", width), ("resy", height), ("winsizex", 1.0),
+                        ("winsizey", 1.0), ("aspect", focal_y / focal_x),
+                        ("aperture", aperture)):
         _assign(camera.parm(parm), value)
     _assign(camera.parm("projection"), "perspective")
     # Houdini projects with focal / aperture, so only their ratio matters.
-    _assign(camera.parm("focal"), focal_x * camera.evalParm("aperture") / width)
+    _assign(camera.parm("focal"), focal_x * aperture / width)
     _assign(camera.parm("vm_background"), plate)
     return camera
 
@@ -239,7 +254,7 @@ def _note(node, name, value):
     """Sets Status or the hidden job id. They record progress, not edits, so
     they stay out of the undo history."""
     with hou.undos.disabler():
-        node.parm(name).set(value)
+        _assign(node.parm(name), value)
 
 
 def _server(node):
@@ -253,9 +268,11 @@ def _message(text, error=False):
 
 def result_path(folder, expanded_folder, name):
     """The path GNM File gets for a result written to `expanded_folder`. It
-    keeps `folder`, such as $HIP/gnm_fit, while that still expands to where
-    the file is, which is not so once the scene is saved elsewhere."""
-    if hou.text.expandString(folder) == expanded_folder:
+    keeps `folder`, such as $HIP/gnm_fit, while that expands to where the
+    file is. It does not once the scene is saved elsewhere, or on other frames
+    if it has a frame variable."""
+    if all(hou.text.expandStringAtFrame(folder, frame) == expanded_folder
+           for frame in (hou.frame(), hou.frame() + 1)):
         return f"{folder}/{name}"
     return f"{expanded_folder}/{name}"
 

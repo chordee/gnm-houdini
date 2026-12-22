@@ -4,6 +4,7 @@ Run from the server environment:
   python -m unittest discover -s server/tests -p test_server.py
 """
 
+import gc
 import importlib
 import io
 import json
@@ -11,8 +12,10 @@ import os
 import pathlib
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import weakref
 
 import numpy as np
 from fastapi.testclient import TestClient
@@ -139,6 +142,8 @@ class ServerTest(unittest.TestCase):
         unfinite["world_to_camera"][0] = [[float("nan")] * 4] * 4
         for images, request, message in (
             ([("a.png", _png())], unfinite, "NaN or infinite"),
+            ([("a.png", _png())], {**_camera(1), "intrinsics": [{}]}, "intrinsics.0"),
+            ([("a.png", _png())], {**_camera(1), "world_to_camera": [[["x"]]]}, "world_to_camera.0"),
             ([("a.png", _png())], {"frames": 0}, "frames must be at least 1"),
             (two, _camera(1), "The plate has 2 frames"),
             ([("a.png", _png())], _camera(1, width=100), "image size [100, 48]"),
@@ -169,6 +174,38 @@ class ServerTest(unittest.TestCase):
             self.server._mock_fit = mock_fit
         self.assertEqual([job["cached"] for job in jobs], [False, True])
         self.assertEqual(list(pathlib.Path(self.output.name).glob("*.partial.*")), [])
+
+    def test_cancelling_a_queued_job_frees_its_frames(self):
+        mock_fit, plate_frames = self.server._mock_fit, self.server._plate_frames
+        release, plates = threading.Event(), []
+
+        def held_fit(frames, intrinsics):
+            release.wait(10)
+            return mock_fit(frames, intrinsics)
+
+        def watched_plate(*args):
+            frames = plate_frames(*args)
+            plates.append(weakref.ref(frames))
+            return frames
+
+        self.server._mock_fit, self.server._plate_frames = held_fit, watched_plate
+        try:
+            running = self._submit([("photo.png", _png(value=7))])["job_id"]
+            queued = self._submit([("photo.png", _png(value=8))])["job_id"]
+            self.assertEqual(self.client.post(f"/jobs/{queued}/cancel").json()["status"], "cancelled")
+            for _ in range(40):
+                gc.collect()
+                if plates[1]() is None:
+                    break
+                time.sleep(0.05)
+            self.assertIsNone(plates[1](), "freed while the other fit still runs")
+            self.assertEqual(self.client.get(f"/jobs/{running}").json()["status"], "running")
+        finally:
+            release.set()
+            self.server._mock_fit, self.server._plate_frames = mock_fit, plate_frames
+        self.assertEqual(self._wait(running)["status"], "done")
+        after = self._submit([("photo.png", _png(value=8))])["job_id"]
+        self.assertEqual(self._wait(after)["status"], "done", "the queue still moves")
 
     def test_a_failed_write_leaves_no_partial_files(self):
         mock_fit = self.server._mock_fit
@@ -221,7 +258,7 @@ class ServerTest(unittest.TestCase):
     def test_unknown_jobs_and_unfinished_downloads(self):
         self.assertEqual(self.client.get("/jobs/nope").status_code, 404)
         self.assertEqual(self.client.get("/jobs/nope/download").status_code, 404)
-        self.server._jobs["waiting"] = {"status": "queued", "started_at": time.monotonic()}
+        self.server._jobs["waiting"] = {"status": "running", "started_at": time.monotonic()}
         self.assertEqual(self.client.get("/jobs/waiting/download").status_code, 409)
         cancelled = self.client.post("/jobs/waiting/cancel").json()
         self.assertEqual(cancelled["status"], "cancelled")

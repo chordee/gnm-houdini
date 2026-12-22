@@ -251,6 +251,9 @@ class FitClientTest(unittest.TestCase):
         self.geo.parm("scale").set(1.5)
         with self.assertRaisesRegex(ValueError, "scaled, sheared, or mirrored"):
             gnm_fit_client.fit_request(self.head, [5])
+        self.head.parm("fit_camera").set("")
+        with self.assertRaisesRegex(ValueError, "scaled, sheared, or mirrored"):
+            gnm_fit_client.fit_request(self.head, [5])
 
     def test_a_replacement_head_at_the_same_path_gets_a_new_camera(self):
         first = self._estimated_camera(self.head)
@@ -262,6 +265,21 @@ class FitClientTest(unittest.TestCase):
         self.assertEqual(first.userData("gnm_fit_head"), f"{self.geo.path()}/{name}")
         copy = hou.copyNodesTo([replacement], self.geo)[0]
         self.assertNotIn(self._estimated_camera(copy), (first, second))
+
+    def test_a_copy_that_takes_the_original_path_gets_a_new_camera(self):
+        first = self._estimated_camera(self.head)
+        first.parm("tx").setKeyframe(hou.Keyframe(0.5, hou.frameToTime(1)))
+        name = self.head.name()
+        self.head.setName("renamed")
+        copy = hou.copyNodesTo([self.head], self.geo)[0]
+        copy.setName(name)
+        self.assertNotEqual(self._estimated_camera(copy), first)
+        self.assertEqual(len(first.parm("tx").keyframes()), 1, "the original camera keeps its keys")
+
+    def test_copying_a_head_leaves_its_camera_with_it(self):
+        first = self._estimated_camera(self.head)
+        hou.copyNodesTo([self.head], self.geo)
+        self.assertEqual(self._estimated_camera(self.head), first)
 
     def test_the_estimated_camera_projects_as_the_fit_assumed(self):
         self.geo.parmTuple("t").set((1.0, 2.0, 3.0))
@@ -281,6 +299,26 @@ class FitClientTest(unittest.TestCase):
             self.head, (600.0, 600.0), (384, 480), "$HIP/plate.jpg")
         self.assertEqual(again, camera, "a second fit updates the same camera")
         self.assertAlmostEqual(gnm_camera.opencv_camera(camera, 1)["intrinsics"][0, 0], 600.0)
+
+    def test_a_new_fit_resets_an_edited_estimated_camera(self):
+        camera = self._estimated_camera(self.head)
+        expected = gnm_camera.opencv_camera(camera, 1)
+        camera.parm("aperture").setExpression("40 + $F")
+        camera.parm("scale").set(2.0)
+        camera.setPreTransform(hou.hmath.buildTranslate(0, 1, 0))
+        self.assertEqual(self._estimated_camera(self.head), camera)
+        for frame in (1, 10):
+            actual = gnm_camera.opencv_camera(camera, frame)
+            for name in ("intrinsics", "world_to_camera"):
+                np.testing.assert_allclose(actual[name], expected[name], atol=1e-9)
+
+    def test_status_updates_change_only_this_head(self):
+        other = self.geo.createNode("gnm::gnm_head::1.0")
+        other.parm("gnm_file").set("orig.npz")
+        self.head.parm("fit_status").set(other.parm("gnm_file"))
+        gnm_fit_client._note(self.head, "fit_status", "Done")
+        self.assertEqual(self.head.evalParm("fit_status"), "Done")
+        self.assertEqual(other.evalParm("gnm_file"), "orig.npz")
 
     def _estimated_camera(self, head, focal=500.0):
         camera = gnm_fit_client.estimated_camera(head, (focal, focal), (384, 480), "plate.jpg")
@@ -453,6 +491,13 @@ class FitClientTest(unittest.TestCase):
         self.assertEqual(messages, [("The camera's image size is not the plate's.", True)])
         self.assertEqual(self.head.evalParm("fit_job"), "")
         self.assertTrue(self.head.evalParm("fit_status").startswith("Error: "))
+
+    def test_the_result_path_is_the_same_file_on_every_frame(self):
+        folder = "$HIP/fit_$F4"
+        written = hou.text.expandString(folder)
+        path = gnm_fit_client.result_path(folder, written, "a.npz")
+        self.assertEqual({hou.text.expandStringAtFrame(path, frame) for frame in (1, 2, 50)},
+                         {written + "/a.npz"})
 
     def test_the_result_path_keeps_hip_only_while_it_finds_the_file(self):
         here = hou.text.expandString("$HIP/gnm_fit")
