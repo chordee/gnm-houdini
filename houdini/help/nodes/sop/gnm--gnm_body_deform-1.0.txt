@@ -25,7 +25,7 @@ Rest Skeleton:
     The second output of the same GNM Body node.
 
 Animated Skeleton:
-    The rest skeleton after posing, for example with Rig Pose. It needs GNM Body's joint names and joint axes, so retarget motion from other skeletons first.
+    The third output of GNM Body, or the rest skeleton after posing, for example with Rig Pose. It needs GNM Body's joint names and joint axes, so retarget motion from other skeletons first.
 
 @outputs
 

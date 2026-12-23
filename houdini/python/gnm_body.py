@@ -116,20 +116,15 @@ def head_points():
     return points
 
 
-def _read_head(model, head):
-    """Returns the expression and the face shape weights of a GNM Head's output."""
-    sizes = {gnm_hda.EXPRESSION_ATTRIB: model.expression_dim,
-             gnm_hda.FACE_SHAPES_ATTRIB: len(gnm_hda.FACE_SHAPE_NAMES)}
-    values = []
-    for name, size in sizes.items():
-        attrib = head.findGlobalAttrib(name)
-        value = () if attrib is None else head.attribValue(attrib)
-        if not isinstance(value, tuple) or len(value) != size:
-            raise ValueError(
-                f"The input has no {name} detail attribute with {size} values. Connect a GNM"
-                " Head node. If the head was cached to a file, cache it again.")
-        values.append(np.array(value))
-    return values
+def _read_head(head, name, size):
+    """Returns a detail attribute of a GNM Head's output."""
+    attrib = head.findGlobalAttrib(name)
+    value = () if attrib is None else head.attribValue(attrib)
+    if not isinstance(value, tuple) or len(value) != size:
+        raise ValueError(
+            f"The input has no {name} detail attribute with {size} values. Connect a GNM"
+            " Head node. If the head was cached to a file, cache it again.")
+    return np.array(value)
 
 
 def build_geometry(geo, node, head=None):
@@ -143,9 +138,11 @@ def build_geometry(geo, node, head=None):
     expression_parms = gnm_hda.read_expression(model, node, warnings)
     shape_weights = ()
     if head is not None and node.evalParm("head_expression"):
-        head_expression, shape_weights = _read_head(model, head)
+        shape_weights = _read_head(
+            head, gnm_hda.FACE_SHAPES_ATTRIB, len(gnm_hda.FACE_SHAPE_NAMES))
         expression_parms["strength"] = 0.0  # the head replaces the random expression
-        expression = gnm_hda.compose_expression(model, **expression_parms) + head_expression
+        expression = (gnm_hda.compose_expression(model, **expression_parms)
+                      + _read_head(head, gnm_hda.EXPRESSION_ATTRIB, model.expression_dim))
     else:
         expression = gnm_hda.compose_expression(model, **expression_parms)
     verts = np.ascontiguousarray(generate(model, identity, expression), dtype=np.float32)
@@ -157,12 +154,27 @@ def build_geometry(geo, node, head=None):
     return warnings
 
 
-def build_skeleton(geo, node):
-    """Writes the rest skeleton into geo as KineFX joints and returns warnings."""
+def build_skeleton(geo, node, head=None):
+    """Writes the skeleton into geo as KineFX joints and returns warnings.
+
+    It is the rest skeleton, unless head is the output of a GNM Head whose neck,
+    head, and eye rotations the body follows.
+    """
     model = get_model()
     warnings = []
-    identity = _read_identity(model, node, warnings)
-    joints = np.asarray(model.joint_positions_bind_pose(identity.astype(np.float32)))
+    identity = _read_identity(model, node, warnings).astype(np.float32)
+    joints = np.asarray(model.joint_positions_bind_pose(identity))
+    axes = np.asarray(model.bone_aligned_template_joint_orientations)
+    if head is not None and node.evalParm("head_rotation"):
+        rotations = np.zeros((model.num_joints, 3), dtype=np.float32)
+        rotations[[model.joint_names.index(name) for name in gnm_hda.JOINT_PARMS]] = _read_head(
+            head, gnm_hda.ROTATIONS_ATTRIB, 3 * len(gnm_hda.JOINT_PARMS)).reshape(-1, 3)
+        # The head turns its joints about the world axes, the body about the bones.
+        posed = np.asarray(model.get_posed_joint_transforms(
+            identity, model.world_aligned_to_bone_aligned_rotations(rotations),
+            np.zeros(3, dtype=np.float32)))
+        joints, axes = posed[:, :3, 3], posed[:, :3, :3]
+    geo.clear()  # a Python SOP starts from a copy of its input, the head's mesh
     points = geo.createPoints(joints.tolist())
     bones = [(points[parent], points[joint])
              for joint, parent in enumerate(model.joint_parent_indices) if parent >= 0]
@@ -172,8 +184,8 @@ def build_skeleton(geo, node):
     transform = geo.addAttrib(hou.attribType.Point, "transform", (0.0,) * 9)
     transform.setOption("type", "matrix")
     # GNM keeps a joint's axes in columns, Houdini in rows.
-    axes = np.asarray(model.bone_aligned_template_joint_orientations).transpose(0, 2, 1)
-    geo.setPointFloatAttribValues(transform.name(), axes.ravel().tolist())
+    geo.setPointFloatAttribValues(
+        transform.name(), axes.transpose(0, 2, 1).ravel().tolist())
     return warnings
 
 

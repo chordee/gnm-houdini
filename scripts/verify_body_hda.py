@@ -28,7 +28,8 @@ def main():
     assert tiles == set(range(1001, 1008)), f"unexpected UDIM tiles: {sorted(tiles)}"
     assert geo.findPointGroup("left_hand") is not None, "point groups missing"
 
-    assert body.outputLabels() == ("Rest Body", "Rest Skeleton"), body.outputLabels()
+    assert body.outputLabels() == ("Rest Body", "Rest Skeleton", "Animated Skeleton"), (
+        body.outputLabels())
     assert body.type().minNumInputs() == 0 and len(body.inputLabels()) == 1, (
         body.inputLabels())
     skeleton = body.geometry(1)
@@ -42,11 +43,16 @@ def main():
     assert not missing, f"bones without a parameter: {missing}"
 
     head = geo_node.createNode("gnm::gnm_head::1.0")
-    head.parm("shape_jaw_drop").set(1)
+    head.setParms({"shape_jaw_drop": 1, "head_rotx": 30})
     closed = np.array(geo.pointFloatAttribValues("P")).reshape(-1, 3)
     body.setInput(0, head)
     opened = np.array(body.geometry().pointFloatAttribValues("P")).reshape(-1, 3)
+    body.parm("head_rotation").set(1)
+    rest_eye, eye = (next(np.array(p.position()) for p in body.geometry(i).points()
+                          if p.attribValue("name") == "left_eye") for i in (1, 2))
+    body.parm("head_rotation").set(0)
     body.setInput(0, None)
+    assert np.linalg.norm(eye - rest_eye) > 0.03, "the head does not turn the body's head"
     assert (closed - opened)[:, 1].max() > 0.01, "the head does not open the body's mouth"
 
     pose = geo_node.createNode("kinefx::rigpose")

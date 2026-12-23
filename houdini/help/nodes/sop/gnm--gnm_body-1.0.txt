@@ -16,7 +16,7 @@ Connect a GNM Head to the input to drive the body's face with it, for example wi
 The random seed and the offsets add together. Set __Strength__ on the __Identity__ tab to `0` to start from the average body.
 
 NOTE:
-    GNM Body is a preview from Google. This node outputs the rest pose only. Use GNM Body Deform to pose it. Identity values from GNM Head do not fit this model, but expression values do.
+    GNM Body is a preview from Google. The body mesh is always in the rest pose. Use GNM Body Deform to pose it. Identity values from GNM Head do not fit this model, but expression values do.
 
 @parameters
 
@@ -112,7 +112,11 @@ Semantic Strength:
 
 Expression:
     #id: head_expression
-    Use the expression of the connected GNM Head, with its Face Shapes. It replaces the random expression from __Exp Seed__. The other controls on the __Expression__ tab add on top. The head's pose, position, and identity do not carry over, and neither do changes made to its mesh after the GNM Head node. Does nothing without a connected head.
+    Use the expression of the connected GNM Head, with its Face Shapes. It replaces the random expression from __Exp Seed__. The other controls on the __Expression__ tab add on top. The head's position and identity do not carry over, and neither do changes made to its mesh after the GNM Head node. Does nothing without a connected head.
+
+Head and Eye Rotation:
+    #id: head_rotation
+    Turn the neck, head, and eyes of the __Animated Skeleton__ output like those of the connected GNM Head, for example to follow a head fitted to a video. The rest of the body stays still, so when the person is seen from the side, the whole turn lands on the neck. To share it with the body, add a Rig Pose node that turns the body and turns the neck back.
 
 @inputs
 
@@ -126,3 +130,6 @@ Rest Body:
 
 Rest Skeleton:
     The 64 joints of the same body as a KineFX skeleton, with `name` and `transform` point attributes. It follows the seed, __Skeleton Components__, and __Bone Lengths__. Where a joint has a single child, the bone runs along the joint's local Z axis: +Z on the spine and right side, -Z on the left.
+
+Animated Skeleton:
+    The same skeleton with the neck, head, and eyes turned by the connected GNM Head when __Head and Eye Rotation__ is on. Otherwise it equals Rest Skeleton.

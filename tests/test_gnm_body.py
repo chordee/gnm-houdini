@@ -146,6 +146,58 @@ class GnmBodyTest(unittest.TestCase):
         np.testing.assert_allclose(
             self.positions(), self.model(expression=expression.astype(np.float32)), atol=1e-6)
 
+    def skeleton(self, output):
+        geo = self.node.geometry(output)
+        self.assertEqual(geo.pointStringAttribValues("name"), tuple(self.model.joint_names))
+        return (np.reshape(geo.pointFloatAttribValues("P"), (-1, 3)),
+                np.reshape(geo.pointFloatAttribValues("transform"), (-1, 3, 3)))
+
+    def test_the_posed_body_turns_like_the_connected_head(self):
+        hou.hda.installFile("houdini/otls/gnm.gnm_body_deform.1.0.hda")
+        deform = self.geo_node.createNode("gnm::gnm_body_deform::1.0")
+        for i in range(3):
+            deform.setInput(i, self.node, i)
+        head = self.connect_head()
+        self.node.parm("head_rotation").set(1)
+        parts = {name: np.asarray(gnm_hda.get_model().vertex_group(name)) == 1
+                 for name in ("left_eye", "right_eye")}
+        def posed(node, points=slice(None)):
+            return np.reshape(node.geometry().pointFloatAttribValues("P"), (-1, 3))[points]
+        def turn(before, after):  # the rotation that best fits the points
+            u, _, vt = np.linalg.svd((after - after.mean(0)).T @ (before - before.mean(0)))
+            return u @ np.diag([1, 1, np.linalg.det(u @ vt)]) @ vt
+        head_rest, body_rest = posed(head), posed(deform, gnm_body.head_points())
+        np.testing.assert_allclose(posed(deform), self.positions(), atol=1e-5)
+        head.setParms({"neck_roty": 40, "head_rotx": 20, "head_rotz": -15,
+                       "lefteye_roty": 25, "righteye_rotx": -10})
+        head_posed, body_posed = posed(head), posed(deform, gnm_body.head_points())
+        for name, part in parts.items():
+            with self.subTest(name):
+                expected = turn(head_rest[part], head_posed[part])
+                self.assertGreater(np.abs(expected - np.eye(3)).max(), 0.3)
+                np.testing.assert_allclose(
+                    turn(body_rest[part], body_posed[part]), expected, atol=1e-3)
+
+    def test_the_head_turns_only_its_joints_of_the_animated_skeleton(self):
+        self.node.setParms({"seed": 4, "strength": 1})
+        self.connect_head(seed=5, strength=1, neck_roty=40, translationy=1)
+        rest = self.skeleton(1)
+        for actual, expected in zip(self.skeleton(2), rest):  # off by default
+            np.testing.assert_array_equal(actual, expected)
+        self.node.parm("head_rotation").set(1)
+        for actual, expected in zip(self.skeleton(1), rest):
+            np.testing.assert_array_equal(actual, expected)
+        positions, axes = self.skeleton(2)
+        turned = [name for name, a, b in zip(self.model.joint_names, axes, rest[1])
+                  if np.abs(a - b).max() > 1e-5]
+        self.assertEqual(sorted(turned), ["head", "left_eye", "neck", "right_eye"])
+        moved = np.abs(positions - rest[0]).max(axis=1) > 1e-5
+        self.assertEqual(sorted(np.array(self.model.joint_names)[moved]),
+                         ["head", "left_eye", "right_eye"])
+        self.node.setInput(0, None)
+        for actual, expected in zip(self.skeleton(2), rest):
+            np.testing.assert_array_equal(actual, expected)
+
     def test_with_the_option_off_the_head_does_nothing(self):
         self.node.setParms({"exp_seed": 8, "exp_strength": 1})
         alone = self.positions()

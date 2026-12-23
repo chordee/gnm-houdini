@@ -259,8 +259,9 @@ def build_asset(otl_path, name, description, module, templates,
     container = hou.node("/obj").createNode("geo", "gnm_build")
     subnet = container.createNode("subnet", name)
 
-    for i, (function, _, used_inputs) in enumerate(outputs):
-        pysop = subnet.createNode("python", function if i else "gnm_generate")
+    for i, (function, label, used_inputs) in enumerate(outputs):
+        pysop = subnet.createNode(
+            "python", label.lower().replace(" ", "_") if i else "gnm_generate")
         pysop.parm("python").set(PY_SOP_CODE.format(
             module=module, function=function,
             inputs="".join(f", node.inputGeometry({j})" for j in used_inputs)))
