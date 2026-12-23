@@ -113,7 +113,8 @@ def _plate_frames(files, limit=None):
 
 
 def _cameras(request, frames):
-    """Validates the request's cameras against the plate."""
+    """Validates the request's cameras and returns them in pixels of the plate,
+    which may be a scaled copy of what the camera shot, such as a proxy."""
     if request.intrinsics is None and request.world_to_camera is None:
         return None, None
     if request.intrinsics is None or request.world_to_camera is None:
@@ -126,15 +127,23 @@ def _cameras(request, frames):
             f"The plate has {count} frames, so send intrinsics ({count}, 3, 3) and"
             f" world_to_camera ({count}, 4, 4); got {intrinsics.shape} and"
             f" {world_to_camera.shape}.")
-    if request.image_size != [width, height]:
+    if (request.image_size is None or len(request.image_size) != 2
+            or min(request.image_size) < 1):
+        raise ValueError("Send image_size, the camera's [width, height] in pixels.")
+    camera_width, camera_height = request.image_size
+    # One pixel of slack, for a proxy whose size was rounded to whole pixels.
+    if (abs(width * camera_height - height * camera_width)
+            > max(width, height, camera_width, camera_height)):
         raise ValueError(
-            f"The camera's image size {request.image_size} is not the plate's"
-            f" {[width, height]}. The intrinsics are in pixels of the plate.")
+            f"The plate {[width, height]} and the camera {request.image_size} have"
+            " different aspect ratios. The plate may be a scaled copy of the camera's"
+            " image, but not cropped or stretched.")
     if not (np.isfinite(intrinsics).all() and np.isfinite(world_to_camera).all()):
         raise ValueError("The cameras hold NaN or infinite values.")
     if not np.allclose(intrinsics, intrinsics[0], rtol=1e-6, atol=1e-6):
         raise ValueError("The intrinsics change between frames; the focal length must be fixed.")
-    return intrinsics, world_to_camera
+    to_plate = np.diag([width / camera_width, height / camera_height, 1.0])
+    return to_plate @ intrinsics, world_to_camera
 
 
 def _cache_key(files, request):

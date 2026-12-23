@@ -119,6 +119,19 @@ class ServerTest(unittest.TestCase):
         cached = self._wait(self._submit([("photo.png", _png(value=7))], camera)["job_id"])
         self.assertEqual((cached["cached"], cached["focal_length"]), (True, [80.0, 100.0]))
 
+    def test_a_scaled_plate_scales_the_camera(self):
+        # A half-size proxy, a larger plate, and a proxy rounded to whole pixels.
+        for size, camera_size in (((64, 48), (128, 96)), ((64, 48), (32, 24)),
+                                  ((85, 48), (192, 108))):
+            with self.subTest(size=size, camera_size=camera_size):
+                request = self.server.FitRequest(**_camera(1, *camera_size, focal=80.0))
+                frames = np.zeros((1, size[1], size[0], 3), np.uint8)
+                intrinsics, world_to_camera = self.server._cameras(request, frames)
+                x, y = size[0] / camera_size[0], size[1] / camera_size[1]
+                np.testing.assert_allclose(
+                    intrinsics, [[[80 * x, 0, size[0] / 2], [0, 80 * y, size[1] / 2], [0, 0, 1]]])
+                np.testing.assert_array_equal(world_to_camera, request.world_to_camera)
+
     def test_plate_without_a_camera(self):
         job = self._wait(self._submit([("photo.png", _png(value=2))])["job_id"])
         self.assertEqual((job["status"], job["image_size"], job["focal_length"]),
@@ -146,7 +159,10 @@ class ServerTest(unittest.TestCase):
             ([("a.png", _png())], {**_camera(1), "world_to_camera": [[["x"]]]}, "world_to_camera.0"),
             ([("a.png", _png())], {"frames": 0}, "frames must be at least 1"),
             (two, _camera(1), "The plate has 2 frames"),
-            ([("a.png", _png())], _camera(1, width=100), "image size [100, 48]"),
+            ([("a.png", _png())], _camera(1, width=100), "different aspect ratios"),
+            ([("a.png", _png())], _camera(1, width=66), "different aspect ratios"),
+            ([("a.png", _png())], {**_camera(1), "image_size": [0, 0]}, "Send image_size"),
+            ([("a.png", _png())], {**_camera(1), "image_size": None}, "Send image_size"),
             (two, changing, "focal length must be fixed"),
             ([("a.png", _png()), ("b.png", _png(width=32))], None, "differ in size"),
             ([("a.png", _png()), ("b.mp4", b"")], None, "not both"),
