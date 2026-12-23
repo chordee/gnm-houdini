@@ -24,7 +24,7 @@ GNM itself is an external dependency: this repository holds no GNM code or model
 - **Numbered sliders.** Most identity and expression components are statistical basis coefficients with no semantic labels; lower numbers make larger global changes.
 - **No textures or materials.** The mesh carries UVs, but no material or skin texture is included.
 - **One semantic label at a time.** Semantic sampling does not blend multiple labels.
-- **The body is a preview.** Google ships no pose correction yet, so strong bends lose volume. The body also has no face shapes, semantic identity, file input, or fitting.
+- **The body is a preview.** Google ships no pose correction yet, so strong bends lose volume. The body has no face shapes, semantic identity, file input, or fitting of its own. Connect a GNM Head to use the head's.
 - **External GNM clone required.** You need a local GNM checkout, two environment variables, and network access for the first model downloads.
 
 ## Requirements
