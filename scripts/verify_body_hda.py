@@ -51,6 +51,7 @@ def main():
     rest_eye, eye = (next(np.array(p.position()) for p in body.geometry(i).points()
                           if p.attribValue("name") == "left_eye") for i in (1, 2))
     body.parm("head_rotation").set(0)
+    assert body.parm("neck_blend").evalAsRamp().values() == (0, 0, 1, 1), "wrong Neck Blend default"
     body.setInput(0, None)
     assert np.linalg.norm(eye - rest_eye) > 0.03, "the head does not turn the body's head"
     assert (closed - opened)[:, 1].max() > 0.01, "the head does not open the body's mouth"

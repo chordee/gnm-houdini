@@ -2,6 +2,7 @@
 
 import collections
 import functools
+import heapq
 
 import hou
 import numpy as np
@@ -14,6 +15,7 @@ IDENTITY_MULTIPARM_GROUPS = {
     "skel": "skeleton", "body": "body", "face": "face", "teeth": "teeth", "hand": "hand",
 }
 _BONE_PREFIX = "skel_"
+_EYES = ("left_eye", "right_eye")
 
 
 @functools.cache
@@ -127,6 +129,80 @@ def _read_head(head, name, size):
     return np.array(value)
 
 
+def _distances(vertices, edges, sources):
+    """Returns each vertex's distance along the edges to the nearest source."""
+    neighbors = collections.defaultdict(list)
+    lengths = np.linalg.norm(vertices[edges[:, 0]] - vertices[edges[:, 1]], axis=1)
+    for (a, b), length in zip(edges.tolist(), lengths.tolist()):
+        neighbors[a].append((b, length))
+        neighbors[b].append((a, length))
+    distances = np.full(len(vertices), np.inf)
+    distances[sources] = 0
+    queue = [(0.0, source) for source in np.asarray(sources).tolist()]
+    while queue:
+        distance, vertex = heapq.heappop(queue)
+        if distance > distances[vertex]:
+            continue
+        for other, length in neighbors[vertex]:
+            if distance + length < distances[other]:
+                distances[other] = distance + length
+                heapq.heappush(queue, (distance + length, other))
+    return distances
+
+
+@functools.cache
+def neck_positions():
+    """Returns where each point of GNM Head is on the neck: 0 at the base, where
+    its mesh ends, to 1 at the jaw line and everywhere above it."""
+    model = get_model()
+    vertices = np.asarray(model.template_vertex_positions, dtype=float)
+    quads = np.asarray(model.quads)
+    edges = np.unique(np.sort(np.concatenate(
+        [quads[:, [i, (i + 1) % 4]] for i in range(4)]), axis=1), axis=0)
+    in_head = np.zeros(len(vertices), dtype=bool)
+    in_head[head_points()] = True
+    crossing = edges[in_head[edges].sum(axis=1) == 1]
+    base = np.unique(crossing[in_head[crossing]])
+
+    # The jaw line runs from just under the chin up to the base of the skull.
+    chin = vertices[np.asarray(model.vertex_group("chin_region")) == 1]
+    jaw_line = chin[:, 1].min() - 0.004 + 0.37 * (chin[:, 2].mean() - vertices[:, 2])
+    neck = (in_head & (np.asarray(model.vertex_group("skin_exterior")) == 1)
+            & (vertices[:, 1] < jaw_line))
+    edges = edges[in_head[edges].all(axis=1)]
+    from_base = _distances(vertices, edges, base)[neck]
+    from_jaw = _distances(vertices, edges, np.flatnonzero(in_head & ~neck))[neck]
+    positions = np.ones(len(vertices))
+    positions[neck] = from_base / (from_base + from_jaw)
+    return positions[head_points()]
+
+
+@functools.lru_cache(maxsize=4)
+def _head_shape(body_identity, head_identity):
+    """Returns how far the head's shape is from the body's own at each point of
+    GNM Head, and the eye joints that fit it.
+
+    The head goes where the body has its own, so the neck keeps its length.
+    """
+    body_identity = np.frombuffer(body_identity, dtype=np.float32)
+    head_identity = np.array(head_identity, dtype=np.float32)
+    model = gnm_hda.get_model()
+    own = generate(get_model(), body_identity, np.zeros(model.expression_dim))[head_points()]
+    shape = generate(model, head_identity, np.zeros(model.expression_dim))
+    shift = (own - shape)[neck_positions() == 1].mean(axis=0)
+    joints = np.asarray(model.joint_positions_bind_pose(head_identity))
+    return shape + shift - own, joints[[model.joint_names.index(eye) for eye in _EYES]] + shift
+
+
+def _read_head_shape(node, head, identity):
+    """Returns _head_shape of the connected head, or None when it is not used."""
+    if head is None or not node.evalParm("head_shape"):
+        return None
+    head_identity = _read_head(
+        head, gnm_hda.IDENTITY_ATTRIB, gnm_hda.get_model().identity_dim)
+    return _head_shape(identity.astype(np.float32).tobytes(), tuple(head_identity))
+
+
 def build_geometry(geo, node, head=None):
     """Writes the rest body into geo and returns warnings for the node to show.
 
@@ -149,31 +225,47 @@ def build_geometry(geo, node, head=None):
     for name, weight in zip(gnm_hda.FACE_SHAPE_NAMES, shape_weights):
         if weight:
             verts[head_points()] += np.float32(weight) * gnm_hda.face_shape_basis()[name]
+    head_shape = _read_head_shape(node, head, identity)
+    if head_shape is not None:
+        ramp = node.parm("neck_blend").evalAsRamp()
+        samples = np.linspace(0, 1, 257)
+        weights = np.interp(neck_positions(), samples, [ramp.lookup(x) for x in samples])
+        weights[neck_positions() == 1] = 1  # the ramp shapes only the neck
+        verts[head_points()] += weights[:, None].astype(np.float32) * head_shape[0]
     geo.copy(_template_geometry())
     geo.setPointFloatAttribValuesFromString("P", verts)
     return warnings
 
 
 def build_skeleton(geo, node, head=None):
-    """Writes the skeleton into geo as KineFX joints and returns warnings.
+    """Writes the rest skeleton into geo as KineFX joints and returns warnings."""
+    return _build_skeleton(geo, node, head, turn=False)
 
-    It is the rest skeleton, unless head is the output of a GNM Head whose neck,
-    head, and eye rotations the body follows.
-    """
+
+def build_animated_skeleton(geo, node, head=None):
+    """Writes the rest skeleton with its neck, head, and eyes turned like head's."""
+    return _build_skeleton(geo, node, head, turn=True)
+
+
+def _build_skeleton(geo, node, head, turn):
     model = get_model()
     warnings = []
     identity = _read_identity(model, node, warnings).astype(np.float32)
     joints = np.asarray(model.joint_positions_bind_pose(identity))
+    head_shape = _read_head_shape(node, head, identity)
+    if head_shape is not None:
+        joints = joints.copy()
+        joints[[model.joint_names.index(eye) for eye in _EYES]] = head_shape[1]
     axes = np.asarray(model.bone_aligned_template_joint_orientations)
-    if head is not None and node.evalParm("head_rotation"):
+    if turn and head is not None and node.evalParm("head_rotation"):
         rotations = np.zeros((model.num_joints, 3), dtype=np.float32)
         rotations[[model.joint_names.index(name) for name in gnm_hda.JOINT_PARMS]] = _read_head(
             head, gnm_hda.ROTATIONS_ATTRIB, 3 * len(gnm_hda.JOINT_PARMS)).reshape(-1, 3)
         # The head turns its joints about the world axes, the body about the bones.
-        posed = np.asarray(model.get_posed_joint_transforms(
-            identity, model.world_aligned_to_bone_aligned_rotations(rotations),
+        posed = np.asarray(model.joint_transforms_world(
+            joints, model.world_aligned_to_bone_aligned_rotations(rotations),
             np.zeros(3, dtype=np.float32)))
-        joints, axes = posed[:, :3, 3], posed[:, :3, :3]
+        joints, axes = posed[:, :3, 3], posed[:, :3, :3] @ axes
     geo.clear()  # a Python SOP starts from a copy of its input, the head's mesh
     points = geo.createPoints(joints.tolist())
     bones = [(points[parent], points[joint])

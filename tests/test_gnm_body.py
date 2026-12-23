@@ -198,6 +198,55 @@ class GnmBodyTest(unittest.TestCase):
         for actual, expected in zip(self.skeleton(2), rest):
             np.testing.assert_array_equal(actual, expected)
 
+    def test_the_body_takes_the_shape_of_the_connected_head(self):
+        self.node.setParms({"seed": 4, "strength": 1})
+        own, rest = self.positions(), self.skeleton(1)
+        head = self.connect_head(seed=5, strength=1, exp_seed=3, exp_strength=1,
+                                 shape_jaw_drop=0.5)
+        self.node.parm("head_expression").set(0)
+        np.testing.assert_array_equal(self.positions(), own)  # off by default
+        self.node.setParms({"head_expression": 1, "head_shape": 1})
+        shaped = self.positions()
+        shape = np.reshape(head.geometry().pointFloatAttribValues("P"), (-1, 3))
+        points, neck = gnm_body.head_points(), gnm_body.neck_positions()
+        above = neck == 1
+        offsets = shaped[points] - shape
+        shift = offsets[above].mean(axis=0)
+        np.testing.assert_allclose(offsets[above], np.tile(shift, (above.sum(), 1)), atol=1e-5)
+        others = np.ones(len(shaped), dtype=bool)
+        others[points[neck > 0]] = False
+        np.testing.assert_allclose(shaped[others], own[others], atol=1e-5)
+        self.assertLess(abs(shaped[:, 1].max() - own[:, 1].max()), 0.02)
+
+        joints = gnm_hda.get_model().joint_positions_bind_pose(
+            gnm_hda.identity_from_seed(gnm_hda.get_model(), 5, 1.0))
+        positions, axes = self.skeleton(1)
+        np.testing.assert_array_equal(axes, rest[1])
+        for i, name in enumerate(self.model.joint_names):
+            expected = rest[0][i]
+            if name in ("left_eye", "right_eye"):
+                expected = joints[gnm_hda.get_model().joint_names.index(name)] + shift
+            np.testing.assert_allclose(positions[i], expected, atol=1e-5, err_msg=name)
+        np.testing.assert_array_equal(self.skeleton(2)[0], positions)
+
+    def test_the_neck_blend_shapes_only_the_neck(self):
+        head = self.connect_head(seed=5, strength=1)
+        own = self.positions()
+        self.node.parm("head_shape").set(1)
+        smooth = self.positions()
+        shape = np.reshape(head.geometry().pointFloatAttribValues("P"), (-1, 3))
+        points, neck = gnm_body.head_points(), gnm_body.neck_positions()
+        shift = (smooth[points] - shape)[neck == 1].mean(axis=0)
+        for value, expected in ((0, own[points]), (1, shape + shift)):
+            with self.subTest(value):
+                self.node.parm("neck_blend").set(
+                    hou.Ramp((hou.rampBasis.Linear,) * 2, (0, 1), (value, value)))
+                changed = self.positions()
+                np.testing.assert_allclose(
+                    changed[points[neck < 1]], expected[neck < 1], atol=1e-5)
+                others = np.setdiff1d(np.arange(len(own)), points[neck < 1])
+                np.testing.assert_array_equal(changed[others], smooth[others])
+
     def test_with_the_option_off_the_head_does_nothing(self):
         self.node.setParms({"exp_seed": 8, "exp_strength": 1})
         alone = self.positions()

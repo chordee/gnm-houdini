@@ -79,6 +79,19 @@ def parameter_templates(model):
         "head_rotation", "Head and Eye Rotation", default_value=False,
         help="Turn the neck, head, and eyes of the Animated Skeleton output like those of"
              " the connected GNM Head."))
+    head.addParmTemplate(hou.ToggleParmTemplate(
+        "head_shape", "Head Shape", default_value=False,
+        help="Use the shape of the connected GNM Head in place of the body's own head."))
+    # A cubic Bezier with these keys is the smooth step 3x^2 - 2x^3.
+    keys = ((0, 0), (1 / 3, 0), (2 / 3, 1), (1, 1))
+    head.addParmTemplate(hou.RampParmTemplate(
+        "neck_blend", "Neck Blend", hou.rampParmType.Float, default_value=len(keys),
+        tags={"rampfloatdefault": " ".join(
+            f"{i}pos ( {x:.6g} ) {i}value ( {y} ) {i}interp ( bezier )"
+            for i, (x, y) in enumerate(keys, 1))},
+        disable_when="{ head_shape == 0 }",
+        help="How much of the head's shape the neck takes, from its base (left) to the"
+             " jaw line (right). Keep the left end at 0 and the right end at 1."))
     return identity, build_hda.expression_folder(model), head
 
 
@@ -87,8 +100,8 @@ if __name__ == "__main__":
                           "gnm_body", "GNM Body", "gnm_body",
                           parameter_templates(gnm_body.get_model()),
                           outputs=(("build_geometry", "Rest Body", (0,)),
-                                   ("build_skeleton", "Rest Skeleton", ()),
-                                   ("build_skeleton", "Animated Skeleton", (0,))),
+                                   ("build_skeleton", "Rest Skeleton", (0,)),
+                                   ("build_animated_skeleton", "Animated Skeleton", (0,))),
                           inputs=("GNM Head (optional)",))
     build_hda.build_asset(os.path.join(sys.argv[1], "gnm.gnm_body_deform.1.0.hda"),
                           "gnm_body_deform", "GNM Body Deform", "gnm_body", (),

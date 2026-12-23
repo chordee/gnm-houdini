@@ -83,7 +83,7 @@ Create a **GNM Body** (`gnm::gnm_body::1.0`) node. It outputs a standing body in
 
 - **Identity.** Random seed/strength body, and offsets for the skeleton, body, face, teeth, hands, and eyeballs. Skeleton component 0 is overall height and component 1 is mostly arm length. **Bone Lengths** changes single bones: `0.1` makes a bone 10% longer.
 - **Expression.** The same controls as on GNM Head. The same values give the same expression.
-- **Head Input.** Connect a GNM Head to the optional input, and the body's face follows its expression and Face Shapes, including a fitted or smoothed GNM File. Turn on **Head and Eye Rotation** to turn the neck, head, and eyes of the third output too. The head's position and identity do not carry over.
+- **Head Input.** Connect a GNM Head to the optional input, and the body's face follows its expression and Face Shapes, including a fitted or smoothed GNM File. Turn on **Head and Eye Rotation** to turn the neck, head, and eyes of the third output too. Turn on **Head Shape** to give the body the head's shape, with a **Neck Blend** ramp for the transition along the neck. The head's position does not carry over.
 
 To pose the body, connect three inputs to a **GNM Body Deform** (`gnm::gnm_body_deform::1.0`) node:
 
@@ -93,7 +93,7 @@ To pose the body, connect three inputs to a **GNM Body Deform** (`gnm::gnm_body_
 
 The result matches GNM's own posing. Prefer it to Joint Deform, because it also computes the 24 helper joints that keep twisted limbs from collapsing. The animated skeleton needs GNM Body's joint names and axes, so motion from another skeleton must be retargeted first.
 
-Identity values do not carry over between the head and body nodes, because the models describe identity differently.
+Identity values do not carry over between the head and body nodes, because the models describe identity differently. Use **Head Shape** instead.
 
 ### UV layout
 
