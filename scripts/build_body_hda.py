@@ -75,6 +75,10 @@ def parameter_templates(model):
         "head_expression", "Expression", default_value=True,
         help="Use the expression and Face Shapes of the connected GNM Head in place of"
              " the random expression."))
+    head.addParmTemplate(hou.ToggleParmTemplate(
+        "head_rotation", "Head and Eye Rotation", default_value=False,
+        help="Turn the neck, head, and eyes of the Animated Skeleton output like those of"
+             " the connected GNM Head."))
     return identity, build_hda.expression_folder(model), head
 
 
@@ -83,7 +87,8 @@ if __name__ == "__main__":
                           "gnm_body", "GNM Body", "gnm_body",
                           parameter_templates(gnm_body.get_model()),
                           outputs=(("build_geometry", "Rest Body", (0,)),
-                                   ("build_skeleton", "Rest Skeleton", ())),
+                                   ("build_skeleton", "Rest Skeleton", ()),
+                                   ("build_skeleton", "Animated Skeleton", (0,))),
                           inputs=("GNM Head (optional)",))
     build_hda.build_asset(os.path.join(sys.argv[1], "gnm.gnm_body_deform.1.0.hda"),
                           "gnm_body_deform", "GNM Body Deform", "gnm_body", (),

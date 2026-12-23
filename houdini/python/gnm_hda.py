@@ -84,9 +84,11 @@ FACE_SHAPES = {
 FACE_SHAPE_NAMES = [name for names in FACE_SHAPES.values() for name in names]
 
 # Detail attributes that let a GNM Body follow this head. The weights of
-# FACE_SHAPES_ATTRIB are in the order of FACE_SHAPE_NAMES.
+# FACE_SHAPES_ATTRIB are in the order of FACE_SHAPE_NAMES. ROTATIONS_ATTRIB holds
+# an axis-angle rotation in radians, about the world axes, per joint of JOINT_PARMS.
 EXPRESSION_ATTRIB = "gnm_expression"
 FACE_SHAPES_ATTRIB = "gnm_face_shapes"
+ROTATIONS_ATTRIB = "gnm_rotations"
 
 # GNM winds quads counter-clockwise; Houdini's front faces are clockwise.
 # Polygons and UVs must share this order or UVs land on the wrong corners.
@@ -550,7 +552,9 @@ def build_geometry(geo, node):
     for name, values in (
             (EXPRESSION_ATTRIB, expression),
             (FACE_SHAPES_ATTRIB, [params["face_shapes"].get(shape, 0.0)
-                                  for shape in FACE_SHAPE_NAMES])):
+                                  for shape in FACE_SHAPE_NAMES]),
+            (ROTATIONS_ATTRIB, np.ravel([params["rotations"][model.joint_names.index(joint)]
+                                         for joint in JOINT_PARMS]))):
         geo.addArrayAttrib(hou.attribType.Global, name, hou.attribData.Float, 1)
         geo.setGlobalAttribValue(name, [float(value) for value in values])
     return params["warnings"]
