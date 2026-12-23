@@ -29,6 +29,8 @@ def main():
     assert geo.findPointGroup("left_hand") is not None, "point groups missing"
 
     assert body.outputLabels() == ("Rest Body", "Rest Skeleton"), body.outputLabels()
+    assert body.type().minNumInputs() == 0 and len(body.inputLabels()) == 1, (
+        body.inputLabels())
     skeleton = body.geometry(1)
     assert skeleton.intrinsicValue("pointcount") == 64
     assert skeleton.findPointAttrib("transform").qualifier() == "Matrix"
@@ -38,6 +40,14 @@ def main():
     missing = [name for name in gnm_body.bone_names(gnm_body.get_model())
                if body.parm("bone_" + name) is None]
     assert not missing, f"bones without a parameter: {missing}"
+
+    head = geo_node.createNode("gnm::gnm_head::1.0")
+    head.parm("shape_jaw_drop").set(1)
+    closed = np.array(geo.pointFloatAttribValues("P")).reshape(-1, 3)
+    body.setInput(0, head)
+    opened = np.array(body.geometry().pointFloatAttribValues("P")).reshape(-1, 3)
+    body.setInput(0, None)
+    assert (closed - opened)[:, 1].max() > 0.01, "the head does not open the body's mouth"
 
     pose = geo_node.createNode("kinefx::rigpose")
     pose.setInput(0, body, 1)

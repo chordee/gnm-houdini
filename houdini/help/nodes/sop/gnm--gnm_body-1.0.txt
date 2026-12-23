@@ -11,6 +11,8 @@
 
 This node evaluates the GNM Body NumPy backend inside SOPs and outputs a consistent-topology quad mesh of the full body, head, and hands. The body stands in an A-pose with its feet on the floor, in meters.
 
+Connect a GNM Head to the input to drive the body's face with it, for example with a head fitted to a video. An animated head makes the body cook on every frame.
+
 The random seed and the offsets add together. Set __Strength__ on the __Identity__ tab to `0` to start from the average body.
 
 NOTE:
@@ -105,6 +107,17 @@ Semantic Seed:
 Semantic Strength:
     #id: semantic_expression_strength
     Multiplier on the sampled semantic expression. It adds on top of the random base and slider offsets.
+
+== Head Input ==
+
+Expression:
+    #id: head_expression
+    Use the expression of the connected GNM Head, with its Face Shapes. It replaces the random expression from __Exp Seed__. The other controls on the __Expression__ tab add on top. The head's pose, position, and identity do not carry over, and neither do changes made to its mesh after the GNM Head node. Does nothing without a connected head.
+
+@inputs
+
+GNM Head (optional):
+    The output of a GNM Head node.
 
 @outputs
 

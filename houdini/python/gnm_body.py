@@ -77,14 +77,81 @@ def _read_identity(model, node, warnings):
         {name: float(node.evalParm("bone_" + name)) for name in bone_names(model)})
 
 
-def build_geometry(geo, node):
-    """Writes the rest body into geo and returns warnings for the node to show."""
+def _skin_uvs(model, scale=1.0, offset=(0.0, 0.0)):
+    """Returns the UV and the point of every quad corner, with tile 1001 moved."""
+    uvs = np.array(model.quad_uvs_udim, dtype=float).reshape(-1, 2)
+    skin = uvs[:, 0] < 1
+    uvs[skin] = uvs[skin] * scale + offset
+    return uvs, np.asarray(model.quads).ravel()
+
+
+@functools.cache
+def head_points():
+    """Returns the body's point for each point of GNM Head.
+
+    Both models have the same head mesh with its points in a different order.
+    Their UVs match, except that the body holds the head's skin at half size in
+    the top-left quarter of tile 1001.
+    """
+    head = gnm_hda.get_model()
+    head_uvs, head_corners = _skin_uvs(head, 0.5, (0.0, 0.5))
+    body_uvs, body_corners = _skin_uvs(get_model())
+
+    def keys(uvs, shift=(0, 0)):
+        cells = np.rint(uvs * 1e5).astype(np.int64) + shift
+        return cells[:, 0] * 10**7 + cells[:, 1]
+
+    order = np.argsort(keys(body_uvs))
+    body_keys = keys(body_uvs)[order]
+    points = np.full(head.num_vertices, -1)
+    # Equal UVs can round into neighboring cells, so look in those too.
+    for shift in np.ndindex(3, 3):
+        wanted = keys(head_uvs, np.subtract(shift, 1))
+        rows = np.minimum(np.searchsorted(body_keys, wanted), len(body_keys) - 1)
+        found = body_keys[rows] == wanted
+        points[head_corners[found]] = body_corners[order[rows[found]]]
+    if points.min() < 0 or len(np.unique(points)) != len(points):
+        raise RuntimeError("The UVs of GNM Head and GNM Body no longer match, so the head"
+                           " cannot drive the body. Use the GNM commit in the README.")
+    return points
+
+
+def _read_head(model, head):
+    """Returns the expression and the face shape weights of a GNM Head's output."""
+    sizes = {gnm_hda.EXPRESSION_ATTRIB: model.expression_dim,
+             gnm_hda.FACE_SHAPES_ATTRIB: len(gnm_hda.FACE_SHAPE_NAMES)}
+    values = []
+    for name, size in sizes.items():
+        attrib = head.findGlobalAttrib(name)
+        value = () if attrib is None else head.attribValue(attrib)
+        if not isinstance(value, tuple) or len(value) != size:
+            raise ValueError(
+                f"The input has no {name} detail attribute with {size} values. Connect a GNM"
+                " Head node. If the head was cached to a file, cache it again.")
+        values.append(np.array(value))
+    return values
+
+
+def build_geometry(geo, node, head=None):
+    """Writes the rest body into geo and returns warnings for the node to show.
+
+    head is the output of a GNM Head whose face the body follows.
+    """
     model = get_model()
     warnings = []
     identity = _read_identity(model, node, warnings)
-    expression = gnm_hda.compose_expression(
-        model, **gnm_hda.read_expression(model, node, warnings))
+    expression_parms = gnm_hda.read_expression(model, node, warnings)
+    shape_weights = ()
+    if head is not None and node.evalParm("head_expression"):
+        head_expression, shape_weights = _read_head(model, head)
+        expression_parms["strength"] = 0.0  # the head replaces the random expression
+        expression = gnm_hda.compose_expression(model, **expression_parms) + head_expression
+    else:
+        expression = gnm_hda.compose_expression(model, **expression_parms)
     verts = np.ascontiguousarray(generate(model, identity, expression), dtype=np.float32)
+    for name, weight in zip(gnm_hda.FACE_SHAPE_NAMES, shape_weights):
+        if weight:
+            verts[head_points()] += np.float32(weight) * gnm_hda.face_shape_basis()[name]
     geo.copy(_template_geometry())
     geo.setPointFloatAttribValuesFromString("P", verts)
     return warnings

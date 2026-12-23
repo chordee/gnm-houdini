@@ -247,21 +247,24 @@ def parameter_templates(model):
 
 
 def build_asset(otl_path, name, description, module, templates,
-                outputs=(("build_geometry", "Output 1"),), inputs=(), scripts=None):
-    """outputs holds the module function and the label of each node output.
+                outputs=(("build_geometry", "Output 1", ()),), inputs=(), min_inputs=0,
+                scripts=None):
+    """outputs holds, for each node output, the module function, the label, and
+    the numbers of the inputs whose geometries are passed to the function.
 
-    inputs holds the label of each node input. Their geometries are passed to
-    the functions. scripts maps an event, such as OnLoaded, to its Python code.
+    inputs holds the label of each node input. A function gets None for an input
+    that is not connected. scripts maps an event, such as OnLoaded, to its Python
+    code.
     """
     container = hou.node("/obj").createNode("geo", "gnm_build")
     subnet = container.createNode("subnet", name)
 
-    for i, (function, _) in enumerate(outputs):
+    for i, (function, _, used_inputs) in enumerate(outputs):
         pysop = subnet.createNode("python", function if i else "gnm_generate")
         pysop.parm("python").set(PY_SOP_CODE.format(
             module=module, function=function,
-            inputs="".join(f", node.inputGeometry({j})" for j in range(len(inputs)))))
-        for j in range(len(inputs)):
+            inputs="".join(f", node.inputGeometry({j})" for j in used_inputs)))
+        for j in used_inputs:
             pysop.setInput(j, subnet.indirectInputs()[j])
         output = subnet.node(f"output{i}") or subnet.createNode("output", f"output{i}")
         output.parm("outputidx").set(i)
@@ -273,7 +276,7 @@ def build_asset(otl_path, name, description, module, templates,
         name=f"gnm::{name}::1.0",
         hda_file_name=otl_path,
         description=description,
-        min_num_inputs=len(inputs),
+        min_num_inputs=min_inputs,
         max_num_inputs=len(inputs),
     )
 
