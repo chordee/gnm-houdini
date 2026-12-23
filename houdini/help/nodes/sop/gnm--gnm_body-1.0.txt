@@ -120,7 +120,7 @@ Head and Eye Rotation:
 
 Head Shape:
     #id: head_shape
-    Use the shape of the connected GNM Head in place of the body's own head, for example the shape of a fitted person. The head goes where the body has its own, so the body keeps its neck length. From the jaw line up, the shape is exactly that of the GNM Head, and the __Face Components__, __Teeth Components__, and __Eyeball__ sliders of this node have no effect there. The eye joints of both skeletons move to fit.
+    Use the shape of the connected GNM Head in place of the body's own head, for example the shape of a fitted person. The head goes where the body has its own, so the body keeps its neck length. Sliders that change the body's own head can still move the whole head by a fraction of a millimeter. From the jaw line up, the shape is exactly that of the GNM Head, and the __Face Components__, __Teeth Components__, and __Eyeball__ sliders of this node do not change it. The eye joints of both skeletons move to fit.
 
 Neck Blend:
     #id: neck_blend

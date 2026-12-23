@@ -223,6 +223,30 @@ class ServerTest(unittest.TestCase):
         after = self._submit([("photo.png", _png(value=8))])["job_id"]
         self.assertEqual(self._wait(after)["status"], "done", "the queue still moves")
 
+    def test_a_result_that_is_not_finite_fails_and_keeps_the_cache(self):
+        images = [("photo.png", _png(value=60))]
+        good = self._wait(self._submit(images)["job_id"])
+        mock_fit = self.server._mock_fit
+
+        def broken_fit(frames, intrinsics):
+            result, focal = mock_fit(frames, intrinsics)
+            result["expression"][0, 0] = np.nan
+            return result, focal
+
+        self.server._mock_fit = broken_fit
+        try:
+            job = self._wait(self._submit(images, {"force": True})["job_id"])
+            other = self._wait(self._submit([("photo.png", _png(value=61))])["job_id"])
+        finally:
+            self.server._mock_fit = mock_fit
+        for failed in (job, other):
+            self.assertEqual(failed["status"], "failed")
+            self.assertIn("expression has values that are not finite", failed["error"])
+        cached = self._wait(self._submit(images)["job_id"])
+        self.assertEqual((good["status"], cached["status"], cached["cached"]),
+                         ("done", "done", True))
+        self.assertTrue(np.isfinite(self._download(cached["job_id"])["expression"]).all())
+
     def test_a_failed_write_leaves_no_partial_files(self):
         mock_fit = self.server._mock_fit
 

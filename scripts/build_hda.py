@@ -179,6 +179,9 @@ def _prediction_folder():
     tab.addParmTemplate(hou.ButtonParmTemplate("fit_cancel", "Cancel", **_callback("cancel")))
     tab.addParmTemplate(hou.StringParmTemplate("fit_status", "Status", 1))
     tab.addParmTemplate(hou.StringParmTemplate("fit_job", "Job", 1, is_hidden=True))
+    tab.addParmTemplate(hou.StringParmTemplate(
+        "fit_estimated_camera", "Estimated Camera", 1, is_hidden=True,
+        string_type=hou.stringParmType.NodeReference))
     return tab
 
 
@@ -247,24 +250,23 @@ def parameter_templates(model):
 
 
 def build_asset(otl_path, name, description, module, templates,
-                outputs=(("build_geometry", "Output 1", ()),), inputs=(), min_inputs=0,
+                outputs=(("build_geometry", "Output 1"),), inputs=(), min_inputs=0,
                 scripts=None):
-    """outputs holds, for each node output, the module function, the label, and
-    the numbers of the inputs whose geometries are passed to the function.
+    """outputs holds the module function and the label of each node output.
 
-    inputs holds the label of each node input. A function gets None for an input
-    that is not connected. scripts maps an event, such as OnLoaded, to its Python
+    inputs holds the label of each node input. Every function gets the geometry
+    of each input, or None for an input that is not connected. scripts maps an event, such as OnLoaded, to its Python
     code.
     """
     container = hou.node("/obj").createNode("geo", "gnm_build")
     subnet = container.createNode("subnet", name)
 
-    for i, (function, _, used_inputs) in enumerate(outputs):
+    for i, (function, _) in enumerate(outputs):
         pysop = subnet.createNode("python", function if i else "gnm_generate")
         pysop.parm("python").set(PY_SOP_CODE.format(
             module=module, function=function,
-            inputs="".join(f", node.inputGeometry({j})" for j in used_inputs)))
-        for j in used_inputs:
+            inputs="".join(f", node.inputGeometry({j})" for j in range(len(inputs)))))
+        for j in range(len(inputs)):
             pysop.setInput(j, subnet.indirectInputs()[j])
         output = subnet.node(f"output{i}") or subnet.createNode("output", f"output{i}")
         output.parm("outputidx").set(i)
@@ -309,4 +311,4 @@ if __name__ == "__main__":
     build_asset(sys.argv[1], "gnm_head", "GNM Head", "gnm_hda",
                 parameter_templates(gnm_hda.get_model()),
                 scripts={"OnLoaded": "import gnm_fit_client\n"
-                                     "gnm_fit_client.drop_copied_token(kwargs['node'])\n"})
+                                     "gnm_fit_client.reset_copied_head(kwargs['node'])\n"})

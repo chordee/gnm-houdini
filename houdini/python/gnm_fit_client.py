@@ -18,6 +18,9 @@ import gnm_camera
 
 # The estimated camera records its head's path and a token kept on the head.
 # Both must match, so a renamed, copied, or replacement head gets a new camera.
+# The head's hidden fit_estimated_camera parameter names the camera, and Houdini
+# keeps it right when the camera is renamed. A copy of the camera has the same
+# records, but the parameter does not name it.
 CAMERA_OWNER = "gnm_fit_head"
 CAMERA_TOKEN = "gnm_fit_token"
 UNDO_LABEL = "GNM Fit"
@@ -193,14 +196,19 @@ def file_adjustments(node):
     return adjustments
 
 
-def drop_copied_token(node):
+def reset_copied_head(node):
     """The asset's OnLoaded script. Houdini runs it when a scene opens and when
-    a node is copied, and a copy has the original's camera token. If another
+    a node is copied, and a copy has the original's job and camera token.
+
+    A copy follows no job, so it must not cancel the original's. If another
     head has this token, this one is the copy and must not claim its camera.
     Heads in an opened scene keep theirs: scenes from before this script can
     hold fitted copies that share a token but have cameras of their own."""
     if hou.hipFile.isLoadingHipFile():
         return
+    if node.evalParm("fit_job"):
+        _note(node, "fit_job", "")
+        _note(node, "fit_status", "")
     token = node.userData(CAMERA_TOKEN)
     if token and any(other != node and other.userData(CAMERA_TOKEN) == token
                      for other in node.type().instances()):
@@ -219,18 +227,26 @@ def estimated_camera(node, focal_lengths, image_size, plate):
     if token is None:
         token = uuid.uuid4().hex
         node.setUserData(CAMERA_TOKEN, token)
-    camera = next((child for child in network.children()
-                   if child.type().name() == "cam"
+    # Older scenes do not name the camera, so look for its records.
+    known = node.parm("fit_estimated_camera")
+    candidates = (known.evalAsNode(),) if known.eval() else network.children()
+    camera = next((child for child in candidates
+                   if child is not None and child.type().name() == "cam"
                    and child.userData(CAMERA_OWNER) == node.path()
                    and child.userData(CAMERA_TOKEN) == token), None)
     if camera is None:
         camera = network.createNode("cam", f"{head_object.name()}_{node.name()}_fit_camera")
         camera.setUserData(CAMERA_OWNER, node.path())
         camera.setUserData(CAMERA_TOKEN, token)
+    _assign(known, camera.path())
     camera.setFirstInput(head_object)
     camera.moveToGoodPosition()
     for parm in ("tx", "ty", "tz", "rx", "ry", "rz", "winx", "winy"):
         _assign(camera.parm(parm), 0.0)
+    # These would turn or move the camera whatever its transform is.
+    for parm in ("lookatpath", "pathobjpath"):
+        _assign(camera.parm(parm), "")
+    _assign(camera.parm("constraints_on"), 0)
     camera.setPreTransform(hou.hmath.identityTransform())
     aperture = camera.parm("aperture").parmTemplate().defaultValue()[0]
     for parm, value in (("sx", 1.0), ("sy", 1.0), ("sz", 1.0), ("scale", 1.0),
@@ -273,10 +289,8 @@ def _message(text, error=False):
 def result_path(folder, expanded_folder, name):
     """The path GNM File gets for a result written to `expanded_folder`. It
     keeps `folder`, such as $HIP/gnm_fit, while that expands to where the
-    file is. It does not once the scene is saved elsewhere, or on other frames
-    if it has a frame variable."""
-    if all(hou.text.expandStringAtFrame(folder, frame) == expanded_folder
-           for frame in (hou.frame(), hou.frame() + 1)):
+    file is. It does not once the scene is saved elsewhere."""
+    if hou.text.expandString(folder) == expanded_folder:
         return f"{folder}/{name}"
     return f"{expanded_folder}/{name}"
 
@@ -289,6 +303,8 @@ def fit(node):
         folder = node.parm("fit_output").unexpandedString()
         folder = folder.rstrip("/\\") or folder
         expanded_folder = hou.text.expandString(folder)
+        if node.parm("fit_output").isTimeDependent():
+            folder = expanded_folder  # the file stays where this frame puts it
         if not url:
             raise ValueError("Set Server to the GNM Prediction server.")
         if not expanded_folder:
@@ -337,6 +353,10 @@ def _follow(node, url, ticket, paths, request, start, plate, hip, folder, expand
             _note(node, "fit_job", "")
             hdefereval.executeDeferred(_message, text, True)
 
+    def release():
+        if current():
+            _note(node, "fit_job", "")
+
     def claim(job_id):
         if not current():
             return False
@@ -359,9 +379,12 @@ def _follow(node, url, ticket, paths, request, start, plate, hip, folder, expand
             return
         if not on_main(current):
             return
-        if status["status"] != "done":
-            on_main(fail if status["status"] == "failed" else report,
-                    status.get("error") or status["status"].capitalize())
+        if status["status"] == "failed":
+            on_main(fail, status.get("error") or "The fit failed.")
+            return
+        if status["status"] != "done":  # cancelled on the server
+            on_main(report, status["status"].capitalize())
+            on_main(release)
             return
         name = download(url, job_id, expanded_folder)
     except Exception as exc:  # the thread must report, whatever went wrong

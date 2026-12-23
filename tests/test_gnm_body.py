@@ -255,6 +255,33 @@ class GnmBodyTest(unittest.TestCase):
         self.node.parm("head_expression").set(0)
         np.testing.assert_array_equal(self.positions(), alone)
 
+    def test_a_step_in_the_neck_blend_stays_a_step(self):
+        self.node.setParms({"seed": 4, "strength": 1})
+        head = self.connect_head(seed=5, strength=1)
+        own = self.positions()
+        self.node.parm("head_shape").set(1)
+        shape = np.reshape(head.geometry().pointFloatAttribValues("P"), (-1, 3))
+        points, neck = gnm_body.head_points(), gnm_body.neck_positions()
+        shift = (self.positions()[points] - shape)[neck == 1].mean(axis=0)
+        self.node.parm("neck_blend").set(hou.Ramp(
+            (hou.rampBasis.Constant,) * 3, (0, 0.5, 1), (0, 1, 1)))
+        expected = np.where(neck[:, None] < 0.5, own[points], shape + shift)
+        np.testing.assert_allclose(self.positions()[points], expected, atol=1e-5)
+
+    def test_a_head_with_values_that_are_not_finite_is_explained(self):
+        head = self.connect_head()
+        self.node.setParms({"head_rotation": 1, "head_shape": 1})
+        for name, build in ((gnm_hda.EXPRESSION_ATTRIB, gnm_body.build_geometry),
+                            (gnm_hda.FACE_SHAPES_ATTRIB, gnm_body.build_geometry),
+                            (gnm_hda.IDENTITY_ATTRIB, gnm_body.build_skeleton),
+                            (gnm_hda.ROTATIONS_ATTRIB, gnm_body.build_animated_skeleton)):
+            with self.subTest(name):
+                broken = hou.Geometry(head.geometry())
+                values = list(broken.attribValue(name))
+                broken.setGlobalAttribValue(name, [float("nan")] + values[1:])
+                with self.assertRaisesRegex(ValueError, f"{name} .*not finite"):
+                    build(hou.Geometry(), self.node, broken)
+
     def test_an_input_that_is_not_a_head_is_explained(self):
         self.node.setInput(0, self.geo_node.createNode("box"))
         with self.assertRaises(hou.OperationFailed):

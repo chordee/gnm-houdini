@@ -107,6 +107,12 @@ class OpenCVCameraTest(unittest.TestCase):
     def test_focal_units_do_not_change_the_view(self):
         self.assertMatchesHoudini(self._node("cam", focalunits="m", focal=0.035))
 
+    def test_a_node_that_is_not_a_camera_is_explained(self):
+        geo = hou.node("/obj").createNode("geo")
+        self.addCleanup(geo.destroy)
+        with self.assertRaisesRegex(ValueError, "is not a camera"):
+            gnm_camera.opencv_camera(geo, 1)
+
     def test_reports_image_size(self):
         cam = gnm_camera.opencv_camera(self._node("cam", res=(1920, 1080)), 1.0)
         self.assertEqual(tuple(cam["image_size"]), (1920, 1080))

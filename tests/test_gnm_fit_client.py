@@ -117,13 +117,17 @@ class FitClientTest(unittest.TestCase):
         status = gnm_fit_client.wait(SERVER, job_id, lambda status: True, interval=0.2)
         self.assertEqual((status["status"], status["frames"]), ("done", 2))
         name = gnm_fit_client.download(SERVER, job_id, self.folder.name)
-        result = np.load(os.path.join(self.folder.name, name))
-        self.assertEqual(result["expression"].shape, (2, 383))
-        with self.assertRaisesRegex(ValueError, "image size"):
+        with np.load(os.path.join(self.folder.name, name)) as result:
+            self.assertEqual(result["expression"].shape, (2, 383))
+        with self.assertRaisesRegex(ValueError, "different aspect ratios"):
             gnm_fit_client.submit(SERVER, paths, {**gnm_fit_client.fit_request(
                 self.head, [5, 6]), "image_size": [10, 10]})
+        camera.parmTuple("res").set((128, 96))  # the plate is then a half-size proxy
+        proxy = gnm_fit_client.submit(SERVER, paths, gnm_fit_client.fit_request(self.head, [5, 6]))
+        status = gnm_fit_client.wait(SERVER, proxy, lambda status: True, interval=0.2)
+        self.assertEqual(status["status"], "done")
 
-    def _press_fit(self, camera=True, **replacements):
+    def _press_fit(self, camera=True, output="results", **replacements):
         """Presses Fit and waits for its thread, standing in for hdefereval,
         which exists only in graphical Houdini. Returns the messages shown and
         the jobs cancelled on the server."""
@@ -141,7 +145,7 @@ class FitClientTest(unittest.TestCase):
         if camera:
             self.head.parm("fit_camera").set(self._camera().path())
         self.head.parm("fit_server").set(SERVER or "http://unused")
-        self.head.parm("fit_output").set(folder + "/results")
+        self.head.parm("fit_output").set(f"{folder}/{output}")
         self.head.parm("fit_force").set(1)
         # Like hdefereval, run the thread's calls on this, the main thread:
         # HOM, and undo groups in particular, work only there.
@@ -281,6 +285,40 @@ class FitClientTest(unittest.TestCase):
         hou.copyNodesTo([self.head], self.geo)
         self.assertEqual(self._estimated_camera(self.head), first)
 
+    def test_a_copy_of_the_camera_is_left_alone(self):
+        first = self._estimated_camera(self.head)
+        copy = hou.copyNodesTo([first], first.parent())[0]
+        copy.parm("tx").setKeyframe(hou.Keyframe(0.5, hou.frameToTime(1)))
+        first.setName("renamed_camera")
+        self.assertEqual(self._estimated_camera(self.head), first)
+        first.destroy()
+        second = self._estimated_camera(self.head)
+        self.assertNotEqual(second, copy)
+        self.assertEqual(len(copy.parm("tx").keyframes()), 1)
+        self.assertEqual(self._estimated_camera(self.head), second)
+
+    def test_a_scene_from_before_the_camera_was_named_finds_it(self):
+        first = self._estimated_camera(self.head)
+        self.head.parm("fit_estimated_camera").set("")
+        self.assertEqual(self._estimated_camera(self.head), first)
+
+    def test_a_new_fit_resets_what_turns_the_camera(self):
+        camera = self._estimated_camera(self.head)
+        target = self.geo.parent().createNode("null")
+        self.addCleanup(target.destroy)
+        target.parm("tx").set(3)
+        camera.parm("lookatpath").set(target.path())
+        self._estimated_camera(self.head)
+        np.testing.assert_allclose(camera.worldTransform().asTuple(),
+                                   self.geo.worldTransform().asTuple(), atol=1e-6)
+
+    def test_a_copied_head_does_not_cancel_the_original_job(self):
+        self.head.parm("fit_job").set("abc")
+        self.head.parm("fit_status").set("Running, 5 s")
+        copy = hou.copyNodesTo([self.head], self.geo)[0]
+        self.assertEqual((copy.evalParm("fit_job"), copy.evalParm("fit_status")), ("", ""))
+        self.assertEqual(self.head.evalParm("fit_job"), "abc")
+
     def test_heads_that_share_a_token_keep_their_cameras_when_a_scene_opens(self):
         # Scenes from before copies dropped their token can hold such heads.
         self._estimated_camera(self.head)
@@ -398,6 +436,27 @@ class FitClientTest(unittest.TestCase):
         self.assertIsNone(self.geo.parent().node(f"{self.geo.name()}_{self.head.name()}_fit_camera"), "one undo removes it")
         self.assertEqual(self.head.evalParm("gnm_file"), "")
 
+    def test_a_folder_that_changes_over_time_stays_where_the_file_is(self):
+        self.addCleanup(hou.setFrame, hou.frame())
+        hou.setFrame(1)
+        self._press_fit(
+            output="fit_`floor($F/10)`",
+            submit=lambda url, paths, request: "job-1",
+            wait=lambda url, job_id, keep_waiting: {
+                "status": "done", "frames": 1, "elapsed": 1.0, "cached": False},
+            download=lambda url, job_id, folder: "result.npz")
+        found = self.head.parm("gnm_file")
+        self.assertTrue(found.eval().endswith("/fit_0/result.npz"), found.eval())
+        self.assertEqual(found.evalAtFrame(12), found.evalAtFrame(1))
+
+    def test_a_job_cancelled_on_the_server_is_let_go(self):
+        messages, cancelled = self._press_fit(
+            submit=lambda url, paths, request: "job-1",
+            wait=lambda url, job_id, keep_waiting: {"status": "cancelled", "elapsed": 1.0})
+        self.assertEqual((messages, cancelled), ([], []))
+        self.assertEqual((self.head.evalParm("fit_job"), self.head.evalParm("fit_status")),
+                         ("", "Cancelled"))
+
     def test_cancel_while_sending_cancels_the_job_once_it_is_named(self):
         def submit(url, paths, request):
             self.assertTrue(self.head.evalParm("fit_job").startswith("sending-"))
@@ -508,13 +567,6 @@ class FitClientTest(unittest.TestCase):
         self.assertEqual(messages, [("The camera's image size is not the plate's.", True)])
         self.assertEqual(self.head.evalParm("fit_job"), "")
         self.assertTrue(self.head.evalParm("fit_status").startswith("Error: "))
-
-    def test_the_result_path_is_the_same_file_on_every_frame(self):
-        folder = "$HIP/fit_$F4"
-        written = hou.text.expandString(folder)
-        path = gnm_fit_client.result_path(folder, written, "a.npz")
-        self.assertEqual({hou.text.expandStringAtFrame(path, frame) for frame in (1, 2, 50)},
-                         {written + "/a.npz"})
 
     def test_the_result_path_keeps_hip_only_while_it_finds_the_file(self):
         here = hou.text.expandString("$HIP/gnm_fit")

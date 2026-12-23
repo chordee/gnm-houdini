@@ -126,7 +126,12 @@ def _read_head(head, name, size):
         raise ValueError(
             f"The input has no {name} detail attribute with {size} values. Connect a GNM"
             " Head node. If the head was cached to a file, cache it again.")
-    return np.array(value)
+    value = np.array(value)
+    if value.dtype.kind not in "if" or not np.isfinite(value).all():
+        raise ValueError(
+            f"The input's {name} detail attribute has values that are not finite numbers."
+            " If the head was cached to a file, cache it again.")
+    return value
 
 
 def _distances(vertices, edges, sources):
@@ -228,10 +233,10 @@ def build_geometry(geo, node, head=None):
     head_shape = _read_head_shape(node, head, identity)
     if head_shape is not None:
         ramp = node.parm("neck_blend").evalAsRamp()
-        samples = np.linspace(0, 1, 257)
-        weights = np.interp(neck_positions(), samples, [ramp.lookup(x) for x in samples])
-        weights[neck_positions() == 1] = 1  # the ramp shapes only the neck
-        verts[head_points()] += weights[:, None].astype(np.float32) * head_shape[0]
+        weights = np.ones((len(neck_positions()), 1), dtype=np.float32)
+        neck = neck_positions() < 1
+        weights[neck, 0] = [ramp.lookup(x) for x in neck_positions()[neck].tolist()]
+        verts[head_points()] += weights * head_shape[0]
     geo.copy(_template_geometry())
     geo.setPointFloatAttribValuesFromString("P", verts)
     return warnings

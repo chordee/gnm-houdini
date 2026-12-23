@@ -99,12 +99,12 @@ if __name__ == "__main__":
     build_hda.build_asset(os.path.join(sys.argv[1], "gnm.gnm_body.1.0.hda"),
                           "gnm_body", "GNM Body", "gnm_body",
                           parameter_templates(gnm_body.get_model()),
-                          outputs=(("build_geometry", "Rest Body", (0,)),
-                                   ("build_skeleton", "Rest Skeleton", (0,)),
-                                   ("build_animated_skeleton", "Animated Skeleton", (0,))),
+                          outputs=(("build_geometry", "Rest Body"),
+                                   ("build_skeleton", "Rest Skeleton"),
+                                   ("build_animated_skeleton", "Animated Skeleton")),
                           inputs=("GNM Head (optional)",))
     build_hda.build_asset(os.path.join(sys.argv[1], "gnm.gnm_body_deform.1.0.hda"),
                           "gnm_body_deform", "GNM Body Deform", "gnm_body", (),
-                          outputs=(("deform_geometry", "Posed Body", (0, 1, 2)),),
+                          outputs=(("deform_geometry", "Posed Body"),),
                           inputs=("Rest Body", "Rest Skeleton", "Animated Skeleton"),
                           min_inputs=3)
