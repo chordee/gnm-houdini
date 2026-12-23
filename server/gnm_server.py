@@ -182,6 +182,9 @@ def _run_fit(frames, intrinsics, world_to_camera, accurate_tracking, entry, job_
         import gnm_fit
         result, focal = gnm_fit.fit(
             _models, frames, intrinsics, world_to_camera, accurate_tracking)
+    for name, values in {**result, "focal length": focal}.items():
+        if not np.isfinite(values).all():
+            raise ValueError(f"The fit failed: its {name} has values that are not finite.")
     # Results are never overwritten, so a job's download stays its own, and the
     # entry names its result with the metadata that belongs to it.
     npz_path = entry.with_name(f"{entry.stem}-{job_id}.npz")

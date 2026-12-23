@@ -222,4 +222,4 @@ Status:
 @outputs
 
 Head mesh:
-    17,821 points and 17,662 quads with a per-vertex `uv` attribute laid out across UDIM tiles 1001 to 1007. The `gnm_expression`, `gnm_face_shapes`, and `gnm_rotations` detail attributes let a GNM Body follow the head's expression and its neck, head, and eye rotations.
+    17,821 points and 17,662 quads with a per-vertex `uv` attribute laid out across UDIM tiles 1001 to 1007. The `gnm_identity`, `gnm_expression`, `gnm_face_shapes`, and `gnm_rotations` detail attributes let a GNM Body take the head's shape and follow its expression and its neck, head, and eye rotations.

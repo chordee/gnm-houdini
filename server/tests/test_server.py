@@ -16,6 +16,7 @@ import threading
 import time
 import unittest
 import weakref
+from unittest import mock
 
 import numpy as np
 from fastapi.testclient import TestClient
@@ -223,47 +224,67 @@ class ServerTest(unittest.TestCase):
         after = self._submit([("photo.png", _png(value=8))])["job_id"]
         self.assertEqual(self._wait(after)["status"], "done", "the queue still moves")
 
-    def test_a_failed_write_leaves_no_partial_files(self):
+    def test_a_result_that_is_not_finite_fails_and_keeps_the_cache(self):
+        images = [("photo.png", _png(value=60))]
+        good = self._wait(self._submit(images)["job_id"])
         mock_fit = self.server._mock_fit
 
-        def unsavable_fit(frames, intrinsics):
+        def broken_fit(frames, intrinsics):
             result, focal = mock_fit(frames, intrinsics)
-            return {**result, "identity": (row for row in result["identity"])}, focal
+            result["expression"][0, 0] = np.nan
+            return result, focal
 
-        self.server._mock_fit = unsavable_fit
+        self.server._mock_fit = broken_fit
         try:
-            job = self._wait(self._submit([("photo.png", _png(value=5))], _camera(1))["job_id"])
+            job = self._wait(self._submit(images, {"force": True})["job_id"])
+            other = self._wait(self._submit([("photo.png", _png(value=61))])["job_id"])
         finally:
             self.server._mock_fit = mock_fit
-        self.assertEqual(job["status"], "failed")
+        for failed in (job, other):
+            self.assertEqual(failed["status"], "failed")
+            self.assertIn("expression has values that are not finite", failed["error"])
+        cached = self._wait(self._submit(images)["job_id"])
+        self.assertEqual((good["status"], cached["status"], cached["cached"]),
+                         ("done", "done", True))
+        self.assertTrue(np.isfinite(self._download(cached["job_id"])["expression"]).all())
+
+    @staticmethod
+    def _full_disk(path, **arrays):
+        path.write_bytes(b"part of a result")
+        raise OSError("disk full")
+
+    def test_a_failed_write_leaves_no_partial_files(self):
+        with mock.patch.object(self.server.np, "savez", side_effect=self._full_disk) as savez:
+            job = self._wait(self._submit([("photo.png", _png(value=5))], _camera(1))["job_id"])
+        self.assertIn(".partial", savez.call_args.args[0].name)
+        self.assertEqual((job["status"], job["error"]), ("failed", "disk full"))
         self.assertEqual(list(pathlib.Path(self.output.name).glob("*.partial.*")), [])
 
     def test_each_job_keeps_its_own_result_and_the_cache_stays_whole(self):
-        mock_fit, runs = self.server._mock_fit, []
+        mock_fit, savez, runs = self.server._mock_fit, np.savez, []
 
         def numbered_fit(frames, intrinsics):
             # Each run's focal length and translation carry its number.
             runs.append(len(runs) + 1)
             result, _ = mock_fit(frames, intrinsics)
             result["translation"][:] = runs[-1]
-            if runs[-1] == 2:
-                result["identity"] = (row for row in result["identity"])  # cannot be saved
             return result, [float(runs[-1])] * 2
+
+        def write(path, **arrays):
+            (self._full_disk if runs[-1] == 2 else savez)(path, **arrays)
 
         def number(job_id):
             return float(self._download(job_id)["translation"][0, 0])
 
         images, camera = [("photo.png", _png(value=6))], _camera(1)
-        self.server._mock_fit = numbered_fit
-        try:
+        with mock.patch.object(self.server, "_mock_fit", numbered_fit), \
+                mock.patch.object(self.server.np, "savez", write):
             first = self._wait(self._submit(images, camera)["job_id"])
             failed = self._wait(self._submit(images, {**camera, "force": True})["job_id"])
             cached = self._wait(self._submit(images, camera)["job_id"])
             third = self._wait(self._submit(images, {**camera, "force": True})["job_id"])
             cached_again = self._wait(self._submit(images, camera)["job_id"])
-        finally:
-            self.server._mock_fit = mock_fit
-        self.assertEqual(failed["status"], "failed")
+        self.assertEqual((failed["status"], failed["error"]), ("failed", "disk full"))
         self.assertEqual((cached["focal_length"][0], number(cached["job_id"])), (1.0, 1.0),
                          "a failed forced fit leaves the cache as it was")
         self.assertEqual((cached_again["focal_length"][0], number(cached_again["job_id"])),

@@ -88,6 +88,7 @@ FACE_SHAPE_NAMES = [name for names in FACE_SHAPES.values() for name in names]
 # an axis-angle rotation in radians, about the world axes, per joint of JOINT_PARMS.
 EXPRESSION_ATTRIB = "gnm_expression"
 FACE_SHAPES_ATTRIB = "gnm_face_shapes"
+IDENTITY_ATTRIB = "gnm_identity"
 ROTATIONS_ATTRIB = "gnm_rotations"
 
 # GNM winds quads counter-clockwise; Houdini's front faces are clockwise.
@@ -550,6 +551,7 @@ def build_geometry(geo, node):
     geo.copy(_template_geometry())
     geo.setPointFloatAttribValuesFromString("P", verts)
     for name, values in (
+            (IDENTITY_ATTRIB, identity),
             (EXPRESSION_ATTRIB, expression),
             (FACE_SHAPES_ATTRIB, [params["face_shapes"].get(shape, 0.0)
                                   for shape in FACE_SHAPE_NAMES]),

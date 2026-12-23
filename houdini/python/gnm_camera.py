@@ -15,6 +15,12 @@ def opencv_camera(camera, frame):
     corner and y down. `world_to_camera` (4, 4) maps world points, as column
     vectors, into OpenCV camera space. `image_size` is (width, height).
     """
+    missing = [name for name in ("projection", "resx", "resy", "focal", "aperture", "aspect",
+                                 "winx", "winy", "winsizex", "winsizey")
+               if camera.parm(name) is None]
+    if missing:
+        raise ValueError(f"{camera.path()} is not a camera: it has no {missing[0]} parameter.")
+
     def parm(name):
         return camera.parm(name).evalAtFrame(frame)
 

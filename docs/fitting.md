@@ -36,7 +36,7 @@ After the fit finishes, Houdini creates a camera named `<object>_<node>_fit_came
 - a pixel aspect ratio of fy / fx, from the two estimated focal lengths
 - the plate as the camera background
 
-Look through that camera to inspect the alignment. Fitting the same head again updates that camera even if you rename it, and resets its transform and lens, including any keyframes you added there. Renaming or copying the head, or replacing it with a new node at the same path, creates a new camera and leaves the old one untouched. One undo reverts the fit and its camera together, deleting a newly created camera or restoring the previous settings of an updated one.
+Look through that camera to inspect the alignment. Fitting the same head again updates that camera even if you rename it, and resets its transform and lens, including any keyframes, Look At, or constraints you added there. To keep such changes, make them on a copy of the camera: the next fit leaves copies alone. Renaming or copying the head, or replacing it with a new node at the same path, creates a new camera and leaves the old one untouched. One undo reverts the fit and its camera together, deleting a newly created camera or restoring the previous settings of an updated one.
 
 ## Video tracking and caching
 
