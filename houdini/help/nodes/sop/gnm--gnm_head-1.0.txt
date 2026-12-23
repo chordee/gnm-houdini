@@ -185,7 +185,7 @@ Server:
 
 Plate:
     #id: fit_plate
-    Path to an undistorted photo, video, or image sequence (such as `frame_$F4.jpg`). It may be a scaled copy, such as a proxy, but needs the same aspect ratio as __Camera__. JPEG, PNG, TIFF, and BMP are supported; EXR is not.
+    Path to an undistorted photo, video, or image sequence (such as `frame_$F4.jpg`). It may be a scaled copy of the camera's image, such as a proxy, but must not be cropped or stretched. A different aspect ratio is an error, but a crop that keeps the aspect ratio is not detected and gives a wrong fit. JPEG, PNG, TIFF, and BMP are supported; EXR is not.
 
 Camera:
     #id: fit_camera

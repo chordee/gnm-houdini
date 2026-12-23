@@ -120,9 +120,9 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((cached["cached"], cached["focal_length"]), (True, [80.0, 100.0]))
 
     def test_a_scaled_plate_scales_the_camera(self):
-        # A half-size proxy, a larger plate, and a proxy rounded to whole pixels.
+        # A half-size proxy, a larger plate, and a rounded proxy and camera.
         for size, camera_size in (((64, 48), (128, 96)), ((64, 48), (32, 24)),
-                                  ((85, 48), (192, 108))):
+                                  ((85, 48), (192, 108)), ((4096, 2160), (854, 450))):
             with self.subTest(size=size, camera_size=camera_size):
                 request = self.server.FitRequest(**_camera(1, *camera_size, focal=80.0))
                 frames = np.zeros((1, size[1], size[0], 3), np.uint8)

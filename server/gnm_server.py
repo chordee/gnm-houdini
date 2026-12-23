@@ -131,7 +131,8 @@ def _cameras(request, frames):
             or min(request.image_size) < 1):
         raise ValueError("Send image_size, the camera's [width, height] in pixels.")
     camera_width, camera_height = request.image_size
-    # One pixel of slack, for a proxy whose size was rounded to whole pixels.
+    # One pixel of slack in the smaller of the two, whose size may be rounded: the
+    # plate when it is a proxy, or the camera when it was set to a proxy's size.
     if (abs(width * camera_height - height * camera_width)
             > max(width, height, camera_width, camera_height)):
         raise ValueError(

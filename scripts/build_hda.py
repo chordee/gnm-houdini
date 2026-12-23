@@ -150,7 +150,7 @@ def _prediction_folder():
         tags={"filechooser_pattern": "*.jpg *.jpeg *.png *.tif *.tiff *.bmp"
                                      " *.mp4 *.mov *.avi *.mkv *.webm"},
         help="A photo, a video, or an image sequence such as frame_$F4.jpg,"
-             " undistorted, with the camera's aspect ratio."))
+             " undistorted. It may be a scaled copy, such as a proxy, but not cropped."))
     tab.addParmTemplate(hou.StringParmTemplate(
         "fit_camera", "Camera", 1, string_type=hou.stringParmType.NodeReference,
         tags={"opfilter": "!!OBJ/CAMERA!!", "oprelative": "."},
