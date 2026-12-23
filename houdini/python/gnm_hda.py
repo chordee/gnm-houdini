@@ -83,6 +83,11 @@ FACE_SHAPES = {
 
 FACE_SHAPE_NAMES = [name for names in FACE_SHAPES.values() for name in names]
 
+# Detail attributes that let a GNM Body follow this head. The weights of
+# FACE_SHAPES_ATTRIB are in the order of FACE_SHAPE_NAMES.
+EXPRESSION_ATTRIB = "gnm_expression"
+FACE_SHAPES_ATTRIB = "gnm_face_shapes"
+
 # GNM winds quads counter-clockwise; Houdini's front faces are clockwise.
 # Polygons and UVs must share this order or UVs land on the wrong corners.
 CORNER_ORDER = [0, 3, 2, 1]
@@ -542,4 +547,10 @@ def build_geometry(geo, node):
         dtype=np.float32)
     geo.copy(_template_geometry())
     geo.setPointFloatAttribValuesFromString("P", verts)
+    for name, values in (
+            (EXPRESSION_ATTRIB, expression),
+            (FACE_SHAPES_ATTRIB, [params["face_shapes"].get(shape, 0.0)
+                                  for shape in FACE_SHAPE_NAMES])):
+        geo.addArrayAttrib(hou.attribType.Global, name, hou.attribData.Float, 1)
+        geo.setGlobalAttribValue(name, [float(value) for value in values])
     return params["warnings"]

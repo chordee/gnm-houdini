@@ -83,6 +83,7 @@ Create a **GNM Body** (`gnm::gnm_body::1.0`) node. It outputs a standing body in
 
 - **Identity.** Random seed/strength body, and offsets for the skeleton, body, face, teeth, hands, and eyeballs. Skeleton component 0 is overall height and component 1 is mostly arm length. **Bone Lengths** changes single bones: `0.1` makes a bone 10% longer.
 - **Expression.** The same controls as on GNM Head. The same values give the same expression.
+- **Head Input.** Connect a GNM Head to the optional input, and the body's face follows its expression and Face Shapes, including a fitted or smoothed GNM File. The head's pose, position, and identity do not carry over.
 
 To pose the body, connect three inputs to a **GNM Body Deform** (`gnm::gnm_body_deform::1.0`) node:
 

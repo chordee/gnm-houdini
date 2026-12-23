@@ -70,16 +70,23 @@ def parameter_templates(model):
     for i in range(sizes["eyes"]):
         identity.addParmTemplate(build_hda.slider(f"eyes_val{i}", f"Eyeball {i}"))
     identity.addParmTemplate(_bones_folder(model))
-    return identity, build_hda.expression_folder(model)
+    head = hou.FolderParmTemplate("head_input_folder", "Head Input")
+    head.addParmTemplate(hou.ToggleParmTemplate(
+        "head_expression", "Expression", default_value=True,
+        help="Use the expression and Face Shapes of the connected GNM Head in place of"
+             " the random expression."))
+    return identity, build_hda.expression_folder(model), head
 
 
 if __name__ == "__main__":
     build_hda.build_asset(os.path.join(sys.argv[1], "gnm.gnm_body.1.0.hda"),
                           "gnm_body", "GNM Body", "gnm_body",
                           parameter_templates(gnm_body.get_model()),
-                          outputs=(("build_geometry", "Rest Body"),
-                                   ("build_skeleton", "Rest Skeleton")))
+                          outputs=(("build_geometry", "Rest Body", (0,)),
+                                   ("build_skeleton", "Rest Skeleton", ())),
+                          inputs=("GNM Head (optional)",))
     build_hda.build_asset(os.path.join(sys.argv[1], "gnm.gnm_body_deform.1.0.hda"),
                           "gnm_body_deform", "GNM Body Deform", "gnm_body", (),
-                          outputs=(("deform_geometry", "Posed Body"),),
-                          inputs=("Rest Body", "Rest Skeleton", "Animated Skeleton"))
+                          outputs=(("deform_geometry", "Posed Body", (0, 1, 2)),),
+                          inputs=("Rest Body", "Rest Skeleton", "Animated Skeleton"),
+                          min_inputs=3)

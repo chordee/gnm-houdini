@@ -109,6 +109,58 @@ class GnmBodyTest(unittest.TestCase):
                      for p, q, r in ((a, b, c), (a, c, d))) / 6
         self.assertLess(volume, -0.03)
 
+    def connect_head(self, **parms):
+        hou.hda.installFile("houdini/otls/gnm.gnm_head.1.0.hda")
+        head = self.geo_node.createNode("gnm::gnm_head::1.0")
+        head.setParms({"strength": 0, **parms})
+        self.node.setInput(0, head)
+        return head
+
+    def test_the_face_moves_exactly_like_the_connected_head(self):
+        head = self.connect_head()
+        def head_positions():
+            return np.array(head.geometry().pointFloatAttribValues("P")).reshape(-1, 3)
+        neutral = head_positions()
+        np.testing.assert_array_equal(self.positions(), self.template)
+        for parms in ({"exp_seed": 3, "exp_strength": 1},
+                      {"exp_strength": 0, "shape_jaw_drop": 1, "shape_tongue_out": 0.5},
+                      {"exp_strength": 1, "iris_val": 1}):
+            with self.subTest(parms):
+                head.setParms(parms)
+                expected = self.template.copy()
+                expected[gnm_body.head_points()] += head_positions() - neutral
+                self.assertGreater(np.abs(expected - self.template).max(), 0.005)
+                np.testing.assert_allclose(self.positions(), expected, atol=1e-6)
+
+    def test_only_the_expression_of_the_head_carries_over(self):
+        self.connect_head(seed=5, strength=1, head_rotx=30, translationy=1)
+        np.testing.assert_array_equal(self.positions(), self.template)
+        np.testing.assert_array_equal(
+            [p.position() for p in self.node.geometry(1).points()],
+            [list(self.joints()[name]) for name in self.model.joint_names])
+
+    def test_the_head_replaces_the_random_expression_and_the_sliders_add(self):
+        self.connect_head(exp_seed=3, exp_strength=1)
+        self.node.setParms({"exp_seed": 8, "exp_strength": 1, "iris_val": 2})
+        expression = gnm_hda.compose_expression(self.model, 3, 1.0, {"pupils": {0: 2.0}})
+        np.testing.assert_allclose(
+            self.positions(), self.model(expression=expression.astype(np.float32)), atol=1e-6)
+
+    def test_with_the_option_off_the_head_does_nothing(self):
+        self.node.setParms({"exp_seed": 8, "exp_strength": 1})
+        alone = self.positions()
+        self.connect_head(exp_seed=3, exp_strength=1, shape_jaw_drop=1)
+        self.assertGreater(np.abs(self.positions() - alone).max(), 0.005)
+        self.node.parm("head_expression").set(0)
+        np.testing.assert_array_equal(self.positions(), alone)
+
+    def test_an_input_that_is_not_a_head_is_explained(self):
+        self.node.setInput(0, self.geo_node.createNode("box"))
+        with self.assertRaises(hou.OperationFailed):
+            self.node.cook(force=True)
+        self.assertIn("Connect a GNM Head", str(
+            [error for child in self.node.children() for error in child.errors()]))
+
     def test_skeleton_joints_follow_the_identity(self):
         self.node.setParms({"seed": 4, "strength": 1, "bone_left_knee": 0.2})
         geo = self.node.geometry(1)
